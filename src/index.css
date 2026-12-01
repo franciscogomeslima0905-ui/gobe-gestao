@@ -5,6 +5,26 @@
 @layer base {
   html {
     -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+  /* nada pode deixar a tela "torta" para o lado no celular */
+  html,
+  body {
+    overflow-x: clip;
+    max-width: 100%;
+  }
+  @supports not (overflow: clip) {
+    body {
+      overflow-x: hidden;
+    }
+  }
+  /* no iPhone, campos com letra menor que 16px dão zoom sozinhos e a tela fica deslocada */
+  @media (max-width: 640px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
   }
   body {
     @apply bg-creme font-sans text-bordo antialiased;

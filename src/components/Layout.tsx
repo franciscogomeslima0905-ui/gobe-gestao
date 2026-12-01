@@ -108,7 +108,7 @@ export default function Layout() {
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden print:hidden">
           <div className="absolute inset-0 bg-bordo/40 backdrop-blur-[2px] animate-fade-in" onClick={() => setOpen(false)} />
-          <aside className="absolute inset-y-0 left-0 w-[82%] max-w-xs animate-slide-in">
+          <aside className="absolute inset-y-0 left-0 w-[82%] max-w-xs bg-bordo animate-slide-in" style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
             <Sidebar onClose={() => setOpen(false)} />
           </aside>
         </div>
@@ -209,12 +209,16 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
 function Topbar({ onMenu }: { onMenu: () => void }) {
   const { openOrderForm } = useUI();
   return (
-    <header className="sticky top-0 z-20 border-b border-bordo/5 bg-creme/85 backdrop-blur-md print:hidden">
-      <div className="mx-auto flex max-w-[1400px] items-center gap-3 px-4 py-3 sm:px-6 lg:px-8">
-        <button onClick={onMenu} className="rounded-xl p-2 text-bordo hover:bg-bordo/5 lg:hidden" aria-label="Abrir menu">
+    <header
+      className="sticky top-0 z-20 border-b border-bordo/5 bg-creme/85 backdrop-blur-md print:hidden"
+      // no iPhone instalado como app, a barra de cima (hora/bateria) fica por cima: empurra o cabeçalho para baixo dela
+      style={{ paddingTop: 'env(safe-area-inset-top)' }}
+    >
+      <div className="mx-auto flex max-w-[1400px] items-center gap-2 px-3 py-3 sm:gap-3 sm:px-6 lg:px-8">
+        <button onClick={onMenu} className="-ml-1 shrink-0 rounded-xl p-2.5 text-bordo hover:bg-bordo/5 active:bg-bordo/10 lg:hidden" aria-label="Abrir menu">
           <Menu className="h-6 w-6" />
         </button>
-        <div className="lg:hidden">
+        <div className="hidden shrink-0 sm:block lg:hidden">
           <Logo showText={false} className="h-9 w-9" />
         </div>
         <GlobalSearch />
