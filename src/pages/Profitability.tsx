@@ -1,4 +1,5 @@
-import { AlertTriangle, ArrowDownUp, CakeSlice, Download, PieChart, TrendingUp, Wallet } from 'lucide-react';
+import { AlertTriangle, ArrowDownUp, CakeSlice, Download, PieChart, Sparkles, TrendingUp, Wallet } from 'lucide-react';
+import DiscountAIModal from '../components/DiscountAIModal';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { HorizontalBars } from '../components/Charts';
@@ -22,6 +23,7 @@ export default function Profitability() {
   const [period, setPeriod] = useState<PeriodState>(defaultPeriod('mes'));
   const [sort, setSort] = useState<SortKey>('profit');
   const [asc, setAsc] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
   const range = getRange(period);
 
   const data = useMemo(() => profitByProduct(ordersIn(orders, range), sliceCost, products, productLabel), [orders, range.start, range.end, sliceCost, products]);
@@ -56,6 +58,10 @@ export default function Profitability() {
         title="Rentabilidade por produto"
         subtitle="Quais brownies dão mais lucro, considerando o custo da ficha técnica."
         actions={
+          <>
+          <Button icon={Sparkles} onClick={() => setAiOpen(true)}>
+            Perguntar à IA
+          </Button>
           <Button
             variant="secondary"
             icon={Download}
@@ -77,8 +83,10 @@ export default function Profitability() {
           >
             Exportar
           </Button>
+          </>
         }
       />
+      {aiOpen && <DiscountAIModal onClose={() => setAiOpen(false)} />}
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white/60 p-3 ring-1 ring-bordo/5">
         <p className="px-1 text-sm font-semibold text-bordo">Período</p>

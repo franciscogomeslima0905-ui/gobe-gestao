@@ -70,10 +70,24 @@ const num = (v: unknown): number | null => {
   return Number.isFinite(n) ? n : null;
 };
 
+/** Limpa a chave colada na Netlify (espaços, aspas, "GEMINI_API_KEY=" junto) */
+const cleanKey = (k?: string) => (k ?? '').trim().replace(/^GEMINI_API_KEY\s*=\s*/i, '').replace(/^["']|["']$/g, '').trim();
+
+/** Explica o erro do Gemini em português simples */
+function geminiError(status: number, detail: string, model: string, key: string) {
+  if (!key.startsWith('AIza')) return 'A chave GEMINI_API_KEY colada na Netlify não é do Gemini (ela começa com "AIza"). Gere uma em aistudio.google.com/apikey.';
+  if (/API_KEY_INVALID|API key not valid|API key expired/i.test(detail)) return 'Chave do Gemini inválida ou apagada. Gere uma nova em aistudio.google.com/apikey e troque na Netlify.';
+  if (status === 403) return 'A chave do Gemini não tem permissão (projeto bloqueado ou com restrição). Gere uma nova em aistudio.google.com/apikey.';
+  if (status === 404) return `Modelo "${model}" não encontrado. Apague a variável GEMINI_MODEL na Netlify.`;
+  if (status === 429) return 'Limite gratuito atingido por agora. Aguarde alguns minutos e tente de novo.';
+  if (/location is not supported|FAILED_PRECONDITION/i.test(detail)) return 'O plano gratuito do Gemini não está disponível para esta conta/região.';
+  return '';
+}
+
 export default async (req: Request) => {
   if (req.method !== 'POST') return json({ error: 'Método não permitido.' }, 405);
 
-  const geminiKey = process.env.GEMINI_API_KEY;
+  const geminiKey = cleanKey(process.env.GEMINI_API_KEY);
   const anthropicKey = process.env.ANTHROPIC_API_KEY;
   const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || 'https://vdsdamcucnpzrknfsaxn.supabase.co';
   const anonKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_V5ThmjExYvuNF9JiW1iidA_3_lNuVsf';
@@ -120,14 +134,7 @@ export default async (req: Request) => {
     if (!aiRes.ok) {
       const detail = await aiRes.text();
       console.error('Gemini error', aiRes.status, detail);
-      const msg =
-        aiRes.status === 400 && /API key/i.test(detail)
-          ? 'Chave do Gemini inválida.'
-          : aiRes.status === 404
-            ? `Modelo "${model}" não encontrado. Ajuste GEMINI_MODEL na Netlify.`
-            : aiRes.status === 429
-              ? 'Limite gratuito de leituras atingido por agora. Aguarde um pouco ou cadastre manualmente.'
-              : 'Não foi possível ler a nota agora.';
+      const msg = geminiError(aiRes.status, detail, model, geminiKey) || 'Não foi possível ler a nota agora.';
       return json({ error: msg }, 502);
     }
     const out = (await aiRes.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };

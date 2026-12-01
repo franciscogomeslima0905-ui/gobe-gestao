@@ -13,6 +13,7 @@ const norm = (r: AnyRow): Row => ({ id: String(r.id), value: (r.value as Record<
 export const DEFAULT_SETTINGS: AppSettings = {
   pix: { type: 'telefone', key: '', name: 'GB GOBE', city: 'TRAMANDAI' },
   capacity: 0,
+  zones: [],
 };
 
 interface SettingsValue {
@@ -31,9 +32,11 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     const get = (id: string) => t.rows.find((r) => r.id === id)?.value;
     const pix = get('pix') as AppSettings['pix'] | undefined;
     const cap = get('capacity') as { value?: number } | undefined;
+    const zones = (get('delivery_zones') as { zones?: AppSettings['zones'] } | undefined)?.zones;
     return {
       pix: { ...DEFAULT_SETTINGS.pix, ...(pix ?? {}) },
       capacity: Number(cap?.value) || 0,
+      zones: Array.isArray(zones) ? zones.map((z) => ({ name: String(z.name ?? ''), fee: Number(z.fee) || 0 })).filter((z) => z.name) : [],
     };
   }, [t.rows]);
 
@@ -42,6 +45,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       const rows: { id: string; value: unknown }[] = [];
       if (patch.pix) rows.push({ id: 'pix', value: patch.pix });
       if (patch.capacity !== undefined) rows.push({ id: 'capacity', value: { value: patch.capacity } });
+      if (patch.zones) rows.push({ id: 'delivery_zones', value: { zones: patch.zones } });
       if (!rows.length) return;
       const { data, error } = await supabase.from('app_settings').upsert(rows, { onConflict: 'id' }).select();
       if (error) throw error;

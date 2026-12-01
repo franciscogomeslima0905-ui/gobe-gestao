@@ -1,5 +1,5 @@
 import { addDays } from 'date-fns';
-import { Ban, CakeSlice, CheckCircle2, ChefHat, CircleDollarSign, Clock, Hourglass, Package, PackageCheck, Plus, Receipt, Truck, Wallet, type LucideIcon } from 'lucide-react';
+import { Ban, CakeSlice, CheckCircle2, ChefHat, CircleDollarSign, Clock, Hourglass, Map as MapIcon, Package, PackageCheck, Plus, Receipt, Truck, Wallet, type LucideIcon } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { useSettings } from '../context/SettingsContext';
@@ -49,6 +49,28 @@ export default function Deliveries() {
     const term = normalize(q);
     return dayOrders.filter((o) => tabOf(o) === tab && (!term || normalize(o.customer_name).includes(term)));
   }, [dayOrders, tab, q]);
+
+  // Rota no Google Maps: entregas do dia que ainda não foram entregues, na ordem do horário
+  const stops = useMemo(
+    () =>
+      dayOrders
+        .filter((o) => !o.cancelled && o.fulfillment !== 'retirada' && o.delivery_status !== 'entregue' && o.address?.trim())
+        .sort((a, b) => (a.delivery_time || '99').localeCompare(b.delivery_time || '99')),
+    [dayOrders],
+  );
+  const routeUrl = useMemo(() => {
+    if (!stops.length) return null;
+    const place = (a: string) => {
+      const t = a.replace(/\s*·\s*/g, ', ');
+      return `${t}${/imb[eé]|tramanda[ií]/i.test(t) ? '' : ', Tramandaí'}, RS`;
+    };
+    const all = stops.map((o) => place(o.address as string));
+    const destination = all[all.length - 1];
+    const waypoints = all.slice(0, -1).slice(0, 9).join('|');
+    return `https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=${encodeURIComponent(destination)}${
+      waypoints ? `&waypoints=${encodeURIComponent(waypoints)}` : ''
+    }`;
+  }, [stops]);
 
   if (!day) return <Navigate to="/" replace />;
 
@@ -100,6 +122,13 @@ export default function Deliveries() {
         actions={
           <>
             <WeekSelector />
+            {routeUrl && (
+              <a href={routeUrl} target="_blank" rel="noopener noreferrer">
+                <Button variant="secondary" icon={MapIcon}>
+                  Rota ({stops.length})
+                </Button>
+              </a>
+            )}
             <Button icon={Plus} onClick={() => openOrderForm({ initial: { delivery_date: date } })}>
               Pedido para este dia
             </Button>

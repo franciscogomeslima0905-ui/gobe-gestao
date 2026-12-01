@@ -1,4 +1,4 @@
-import { CakeSlice, ClipboardPaste, Plus, Save, Trash2, Truck, User, Wallet, type LucideIcon } from 'lucide-react';
+import { Bike, CakeSlice, ClipboardPaste, Plus, Save, Trash2, Truck, User, Wallet, type LucideIcon } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useData } from '../context/DataContext';
 import { errorMessage, useUI } from '../context/UIContext';
@@ -9,6 +9,8 @@ import { brl, fmtLong, parseDay, round2, uid } from '../lib/format';
 import type { Fulfillment, ItemDraft, OrderDraft, PaymentMethod, PaymentStatus, Product, ProductionStatus } from '../lib/types';
 import { useSettings } from '../context/SettingsContext';
 import PasteOrderModal from './PasteOrderModal';
+import { checkPhone, whatsappTestLink } from '../lib/phone';
+import { quoteDelivery } from '../lib/deliveryQuote';
 import { Button, Field, IconButton, Input, MoneyInput, Segmented, Select, Textarea, cx } from './ui';
 
 interface Props {
@@ -55,6 +57,39 @@ export default function OrderForm({ orderId, initial, onDone, onCancel, inPage }
 
   /* limite de produção do dia */
   const { settings } = useSettings();
+
+  // bairro: escolhido na lista, preenche a taxa e entra no fim do endereço
+  const zoneOf = (addr: string) => settings.zones.find((z) => addr.toLowerCase().includes(z.name.toLowerCase()))?.name ?? '';
+  const pickZone = (name: string) => {
+    const z = settings.zones.find((x) => x.name === name);
+    setDraft((d) => {
+      const prev = zoneOf(d.address);
+      let address = d.address.trim();
+      if (prev) {
+        const i = address.toLowerCase().lastIndexOf(prev.toLowerCase());
+        address = (address.slice(0, i) + address.slice(i + prev.length)).replace(/[\s·,-]+$/, '').trim();
+      }
+      if (z) address = address ? `${address} · ${z.name}` : z.name;
+      return { ...d, address, delivery_fee: z && z.fee > 0 ? z.fee : d.delivery_fee };
+    });
+  };
+
+  // taxa pela distância (R$ por km), a partir do endereço do pedido
+  const [quoting, setQuoting] = useState(false);
+  const [quoteInfo, setQuoteInfo] = useState('');
+  const calcFee = async () => {
+    const zone = zoneOf(draft.address);
+    const street = zone ? draft.address.replace(zone, '').replace(/[\s·,-]+$/, '').trim() : draft.address;
+    if (street.trim().length < 4) return toast('Preencha o endereço (rua e número) primeiro.', 'error');
+    setQuoting(true);
+    const r = await quoteDelivery(street, zone);
+    setQuoting(false);
+    if (r.ok) {
+      set('delivery_fee', r.quote.fee);
+      setQuoteInfo(`${String(r.quote.km).replace('.', ',')} km da GOBÊ`);
+    } else toast(r.unavailable ? 'Cálculo por km não configurado (falta GOBE_ORIGEM na Netlify).' : r.error, 'error');
+  };
+
   const dayLoad = useMemo(
     () =>
       orders
@@ -192,7 +227,26 @@ export default function OrderForm({ orderId, initial, onDone, onCancel, inPage }
             </datalist>
           </Field>
           <Field label="Telefone / WhatsApp" hint="Opcional">
-            <Input inputMode="tel" value={draft.phone} onChange={(e) => set('phone', e.target.value)} placeholder="(51) 99999-9999" />
+            <Input
+              inputMode="tel"
+              value={draft.phone}
+              onChange={(e) => set('phone', e.target.value)}
+              onBlur={() => {
+                const ph = checkPhone(draft.phone);
+                if (ph.ok) set('phone', ph.pretty);
+              }}
+              placeholder="(51) 99999-9999"
+            />
+            {(() => {
+              const ph = checkPhone(draft.phone);
+              if (!draft.phone.trim()) return null;
+              if (!ph.ok) return ph.error ? <p className="mt-1 text-xs font-semibold text-amber-700">⚠️ {ph.error}</p> : null;
+              return (
+                <a href={whatsappTestLink(ph.digits)} target="_blank" rel="noopener noreferrer" className="mt-1 inline-block text-xs font-semibold text-emerald-700 hover:underline">
+                  ✓ Número válido · testar no WhatsApp
+                </a>
+              );
+            })()}
           </Field>
           <Field label="Data do pedido" required error={errors.order_date}>
             <Input type="date" value={draft.order_date} onChange={(e) => set('order_date', e.target.value)} />
@@ -215,6 +269,18 @@ export default function OrderForm({ orderId, initial, onDone, onCancel, inPage }
               ]}
             />
           </div>
+          {draft.fulfillment === 'entrega' && settings.zones.length > 0 && (
+            <Field label="Bairro" hint="Preenche a taxa de entrega" className="sm:col-span-2">
+              <Select value={zoneOf(draft.address)} onChange={(e) => pickZone(e.target.value)}>
+                <option value="">Escolha o bairro…</option>
+                {settings.zones.map((z) => (
+                  <option key={z.name} value={z.name}>
+                    {z.name} · {z.fee > 0 ? brl(z.fee) : 'a combinar'}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
           {draft.fulfillment === 'entrega' && (
             <Field label="Endereço" hint="Opcional · abre no Maps na lista de entregas" className="sm:col-span-2">
               <Input value={draft.address} onChange={(e) => set('address', e.target.value)} placeholder="Rua, número, bairro" />
@@ -306,8 +372,13 @@ export default function OrderForm({ orderId, initial, onDone, onCancel, inPage }
               <MoneyInput value={draft.discount} onChange={(v) => set('discount', v)} />
             </Field>
             {draft.fulfillment === 'entrega' && (
-              <Field label="Taxa de entrega">
-                <MoneyInput value={draft.delivery_fee} onChange={(v) => set('delivery_fee', v)} />
+              <Field label="Taxa de entrega" hint={quoteInfo || undefined}>
+                <div className="flex gap-2">
+                  <MoneyInput value={draft.delivery_fee} onChange={(v) => set('delivery_fee', v)} />
+                  <Button type="button" variant="secondary" size="sm" icon={Bike} loading={quoting} onClick={calcFee} className="shrink-0">
+                    Calcular
+                  </Button>
+                </div>
               </Field>
             )}
             <Field label="Forma de pagamento" error={errors.payment_method}>

@@ -1,10 +1,15 @@
-import { CheckCircle2, Loader2, MessageCircle, Minus, Plus, ShoppingBag } from 'lucide-react';
+import { Bike, CheckCircle2, Copy, Loader2, MessageCircle, Minus, Plus, ShoppingBag } from 'lucide-react';
+import QRCode from 'qrcode';
 import { useEffect, useMemo, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import Logo from '../components/Logo';
 import { cx } from '../components/ui';
 import { productLabel } from '../lib/calc';
 import { brl, capFirst, fmtPattern, parseDay } from '../lib/format';
+import { pixPayload } from '../lib/pix';
 import { supabase } from '../lib/supabase';
+import type { AppSettings, DeliveryZone } from '../lib/types';
+import { checkPhone } from '../lib/phone';
+import { quoteDelivery, type DeliveryQuote } from '../lib/deliveryQuote';
 
 /** WhatsApp da GOBÊ (só números, com 55 + DDD) */
 const WHATSAPP = '5551994423535';
@@ -23,7 +28,12 @@ interface MenuDay {
 const wa = (text: string) => `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(text)}`;
 
 export default function PublicOrder() {
-  const [menu, setMenu] = useState<{ products: MenuProduct[]; days: MenuDay[] } | null>(null);
+  const [menu, setMenu] = useState<{ products: MenuProduct[]; days: MenuDay[]; pix: AppSettings['pix'] | null; zones: DeliveryZone[] } | null>(null);
+  const [zone, setZone] = useState('');
+  const [quote, setQuote] = useState<DeliveryQuote | null>(null);
+  const [quoting, setQuoting] = useState(false);
+  const [quoteMsg, setQuoteMsg] = useState('');
+  const [quoteOff, setQuoteOff] = useState(false); // cálculo automático não configurado
   const [loadError, setLoadError] = useState(false);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [date, setDate] = useState('');
@@ -31,7 +41,12 @@ export default function PublicOrder() {
   const [address, setAddress] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
+  const [phoneConfirmed, setPhoneConfirmed] = useState(false);
   const [pay, setPay] = useState<'pix' | 'dinheiro'>('pix');
+  const [payWhen, setPayWhen] = useState<'agora' | 'entrega'>('entrega');
+  const [changeFor, setChangeFor] = useState('');
+  const [qr, setQr] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [notes, setNotes] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,9 +59,11 @@ export default function PublicOrder() {
       .rpc('get_site_menu')
       .then(({ data, error: e }) => {
         if (e || !data) return setLoadError(true);
-        const d = data as { products: MenuProduct[]; days: MenuDay[] };
+        const d = data as { products: MenuProduct[]; days: MenuDay[]; pix?: Partial<AppSettings['pix']>; zones?: DeliveryZone[] };
+        const zones = (d.zones ?? []).map((z) => ({ name: String(z.name), fee: Number(z.fee) || 0 })).filter((z) => z.name);
         const products = d.products.map((p) => ({ ...p, price: Number(p.price) }));
-        setMenu({ products, days: d.days });
+        const pix = d.pix && d.pix.key ? { type: d.pix.type ?? 'telefone', key: d.pix.key, name: d.pix.name ?? 'GB GOBE', city: d.pix.city ?? 'TRAMANDAI' } : null;
+        setMenu({ products, days: d.days, pix, zones });
 
         // Produto escolhido no site da bio (?item=nutella): já entra no carrinho ou fica em destaque
         const item = new URLSearchParams(window.location.search).get('item');
@@ -64,7 +81,26 @@ export default function PublicOrder() {
   }, []);
 
   const items = useMemo(() => (menu?.products ?? []).filter((p) => cart[p.id] > 0).map((p) => ({ ...p, qty: cart[p.id] })), [menu, cart]);
-  const total = items.reduce((s, i) => s + i.qty * i.price, 0);
+  const zones = menu?.zones ?? [];
+  const zoneInfo = zones.find((z) => z.name === zone);
+  const fee = ful !== 'entrega' ? 0 : quote ? quote.fee : zoneInfo ? zoneInfo.fee : 0;
+  const feeToCombine = ful === 'entrega' && !quote && (!zones.length || zone === 'Outro bairro' || (zoneInfo ? zoneInfo.fee <= 0 : false));
+
+  const calcDelivery = async () => {
+    if (address.trim().length < 4) return setQuoteMsg('Digite a rua e o número primeiro.');
+    setQuoting(true);
+    setQuoteMsg('');
+    const r = await quoteDelivery(address, zone);
+    setQuoting(false);
+    if (r.ok) return setQuote(r.quote);
+    setQuote(null);
+    if (r.unavailable) {
+      setQuoteOff(true);
+      setQuoteMsg(zones.length ? 'Cálculo automático indisponível: vale a taxa do bairro.' : 'A taxa de entrega a gente combina pelo WhatsApp.');
+    } else setQuoteMsg(r.error);
+  };
+  const subtotal = items.reduce((s, i) => s + i.qty * i.price, 0);
+  const total = subtotal + fee;
   const count = items.reduce((s, i) => s + i.qty, 0);
 
   const change = (id: string, d: number) => setCart((c) => ({ ...c, [id]: Math.max(0, Math.min(50, (c[id] ?? 0) + d)) }));
@@ -77,8 +113,11 @@ export default function PublicOrder() {
       '',
       `Total: ${brl(total)}`,
       date ? `${ful === 'retirada' ? 'Retirada' : 'Entrega'}: ${capFirst(fmtPattern(parseDay(date), "EEEE, dd/MM"))}` : '',
-      ful === 'entrega' && address ? `Endereço: ${address}` : '',
-      `Pagamento: ${pay === 'pix' ? 'Pix' : 'Dinheiro'}`,
+      ful === 'entrega' && address ? `Endereço: ${address}${zone ? ` · ${zone}` : ''}` : '',
+      fee > 0 ? `Taxa de entrega: ${brl(fee)}${quote ? ` (${String(quote.km).replace('.', ',')} km)` : ''}` : '',
+      payWhen === 'agora'
+        ? 'Pagamento: Pix agora (segue o comprovante)'
+        : `Pagamento: na ${ful === 'retirada' ? 'retirada' : 'entrega'}, ${pay === 'pix' ? 'Pix' : 'Dinheiro'}${pay === 'dinheiro' && changeFor ? ` (troco para R$ ${changeFor})` : ''}`,
       name ? `Nome: ${name}` : '',
     ]
       .filter(Boolean)
@@ -89,18 +128,26 @@ export default function PublicOrder() {
     if (!count) return setError('Escolha pelo menos um brownie.');
     if (!date) return setError('Escolha o dia.');
     if (ful === 'entrega' && !address.trim()) return setError('Informe o endereço de entrega.');
+    if (ful === 'entrega' && zones.length && !zone) return setError('Escolha o seu bairro.');
     if (name.trim().length < 2) return setError('Informe seu nome.');
-    if (phone.replace(/\D/g, '').length < 10) return setError('Informe seu WhatsApp com DDD.');
+    const ph = checkPhone(phone);
+    if (!ph.ok) return setError(ph.error || 'Informe seu WhatsApp com DDD.');
+    if (!phoneConfirmed) return setError('Confirme se o seu WhatsApp está certo (marque a caixinha embaixo do número).');
     setSending(true);
     const { data, error: e } = await supabase.rpc('submit_site_order', {
       p: {
         customer_name: name,
-        phone,
+        phone: checkPhone(phone).digits,
         delivery_date: date,
         fulfillment: ful,
         address,
+        zone: ful === 'entrega' ? zone : null,
+        quoted_fee: ful === 'entrega' && quote ? quote.fee : null,
+        quoted_km: ful === 'entrega' && quote ? quote.km : null,
         notes,
-        payment_method: pay,
+        payment_method: payWhen === 'agora' ? 'pix' : pay,
+        pay_when: payWhen,
+        change_for: pay === 'dinheiro' ? changeFor : '',
         items: items.map((i) => ({ product_id: i.id, quantity: i.qty })),
       },
     });
@@ -108,6 +155,12 @@ export default function PublicOrder() {
     if (e) return setError(e.message || 'Não foi possível enviar. Tente pelo WhatsApp.');
     const r = data as { code: string; total: number };
     setDone({ code: r.code, total: Number(r.total) });
+    if (payWhen === 'agora' && menu?.pix) {
+      const code = pixPayload({ pix: menu.pix, capacity: 0, zones: [] }, Number(r.total), `GOBE${r.code}`);
+      QRCode.toDataURL(code, { width: 520, margin: 1, color: { dark: '#581D29', light: '#FFFFFF' } })
+        .then(setQr)
+        .catch(() => setQr(null));
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -120,23 +173,49 @@ export default function PublicOrder() {
           <h1 className="mt-3 font-display text-3xl font-semibold text-bordo">Pedido recebido!</h1>
           <p className="mt-1 text-sm text-bordo/60">Código do pedido</p>
           <p className="font-display text-2xl font-semibold tracking-widest text-cereja">#{done.code}</p>
-          <p className="mx-auto mt-4 max-w-xs text-sm text-bordo/70">
-            Total de <b>{brl(done.total)}</b>. Vamos confirmar com você pelo WhatsApp{ful === 'entrega' ? ', junto com a taxa de entrega,' : ''} e
-            combinar o pagamento.
-          </p>
+          {payWhen === 'agora' && menu?.pix ? (
+            <div className="mt-5 rounded-2xl bg-creme-50 p-4 ring-1 ring-bordo/10">
+              <p className="text-sm font-bold text-bordo">Pague agora com Pix: {brl(done.total)}</p>
+              {qr ? <img src={qr} alt="QR Code Pix" className="mx-auto mt-3 w-52 rounded-xl" /> : <div className="mx-auto mt-3 h-52 w-52 animate-pulse rounded-xl bg-creme" />}
+              <button
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(pixPayload({ pix: menu.pix as AppSettings['pix'], capacity: 0, zones: [] }, done.total, `GOBE${done.code}`));
+                    setCopied(true);
+                  } catch {
+                    setCopied(false);
+                  }
+                }}
+                className="mt-3 flex w-full items-center justify-center gap-2 rounded-2xl bg-bordo py-3 text-sm font-bold text-creme"
+              >
+                <Copy className="h-4 w-4" /> {copied ? 'Copiado! Cole no app do banco' : 'Copiar Pix copia e cola'}
+              </button>
+              <p className="mt-2 text-xs text-bordo/55">
+                {feeToCombine ? 'A taxa de entrega combinamos pelo WhatsApp. ' : ''}Depois de pagar, envie o comprovante abaixo.
+              </p>
+            </div>
+          ) : (
+            <p className="mx-auto mt-4 max-w-xs text-sm text-bordo/70">
+              Total de <b>{brl(done.total)}</b>, pago na {ful === 'retirada' ? 'retirada' : 'entrega'}
+              {payWhen === 'agora' ? '' : ` (${pay === 'pix' ? 'Pix' : 'dinheiro'})`}. Vamos confirmar com você pelo WhatsApp
+              {feeToCombine ? ', junto com a taxa de entrega' : ''}.
+            </p>
+          )}
           <a
             href={wa(summary(done.code))}
             target="_blank"
             rel="noreferrer"
             className="mt-6 flex items-center justify-center gap-2 rounded-2xl bg-emerald-500 py-3.5 font-bold text-white shadow-lift transition active:scale-[.98]"
           >
-            <MessageCircle className="h-5 w-5" /> Enviar resumo no WhatsApp
+            <MessageCircle className="h-5 w-5" /> {payWhen === 'agora' ? 'Enviar comprovante no WhatsApp' : 'Enviar resumo no WhatsApp'}
           </a>
           <button
             onClick={() => {
               setDone(null);
               setCart({});
               setNotes('');
+              setQr(null);
+              setCopied(false);
             }}
             className="mt-3 text-sm font-semibold text-cereja"
           >
@@ -248,27 +327,110 @@ export default function PublicOrder() {
                 </button>
               ))}
             </div>
-            {ful === 'entrega' && (
-              <PublicInput value={address} onChange={setAddress} placeholder="Endereço (rua, número, bairro)" className="mt-2" />
+            {ful === 'entrega' && zones.length > 0 && (
+              <select
+                value={zone}
+                onChange={(e) => {
+                  setZone(e.target.value);
+                  setQuote(null);
+                  setQuoteMsg('');
+                }}
+                className={cx(
+                  'mt-2 w-full cursor-pointer rounded-2xl border-0 bg-white px-4 py-3 text-base ring-1 ring-bordo/10 focus:outline-none focus:ring-2 focus:ring-cereja/50',
+                  zone ? 'text-bordo' : 'text-bordo/40',
+                )}
+              >
+                <option value="">Escolha o seu bairro…</option>
+                {zones.map((z) => (
+                  <option key={z.name} value={z.name}>
+                    {z.name} · {z.fee > 0 ? `taxa ${brl(z.fee)}` : 'taxa a combinar'}
+                  </option>
+                ))}
+                <option value="Outro bairro">Outro bairro · combinar pelo WhatsApp</option>
+              </select>
             )}
+            {ful === 'entrega' && (
+              <PublicInput
+                value={address}
+                onChange={(v) => {
+                  setAddress(v);
+                  setQuote(null);
+                }}
+                placeholder={zones.length ? 'Rua e número' : 'Endereço (rua, número, bairro)'}
+                className="mt-2"
+              />
+            )}
+            {ful === 'entrega' && !quoteOff && (
+              <button
+                type="button"
+                onClick={calcDelivery}
+                disabled={quoting}
+                className="mt-2 flex w-full items-center justify-center gap-2 rounded-2xl bg-bordo px-4 py-3 text-sm font-bold text-white transition active:scale-[.99] disabled:opacity-60"
+              >
+                {quoting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bike className="h-4 w-4" />}
+                {quoting ? 'Calculando…' : quote ? 'Calcular de novo' : 'Calcular entrega'}
+              </button>
+            )}
+            {ful === 'entrega' && quote && (
+              <p className="mt-2 rounded-2xl bg-emerald-50 px-4 py-2.5 text-sm text-emerald-800 ring-1 ring-emerald-200">
+                🛵 Entrega: <b>{brl(quote.fee)}</b> · {String(quote.km).replace('.', ',')} km da GOBÊ
+              </p>
+            )}
+            {ful === 'entrega' && quoteMsg && <p className="mt-2 px-1 text-xs font-semibold text-cereja">{quoteMsg}</p>}
           </Block>
 
           {/* Dados */}
           <Block title="3. Seus dados">
             <div className="space-y-2">
               <PublicInput value={name} onChange={setName} placeholder="Seu nome" autoComplete="name" />
-              <PublicInput value={phone} onChange={setPhone} placeholder="WhatsApp com DDD" inputMode="tel" autoComplete="tel" />
+              <PublicInput
+                value={phone}
+                onChange={(v) => {
+                  setPhone(v);
+                  setPhoneConfirmed(false);
+                }}
+                onBlur={() => {
+                  const ph = checkPhone(phone);
+                  if (ph.ok) setPhone(ph.pretty);
+                }}
+                placeholder="WhatsApp com DDD"
+                inputMode="tel"
+                autoComplete="tel"
+              />
+              <PhoneFeedback phone={phone} confirmed={phoneConfirmed} onConfirm={setPhoneConfirmed} />
+              <p className="px-1 pt-2 text-sm font-semibold text-bordo">Como prefere pagar?</p>
               <div className="grid grid-cols-2 gap-2">
-                {(['pix', 'dinheiro'] as const).map((m) => (
+                {(menu.pix ? (['agora', 'entrega'] as const) : (['entrega'] as const)).map((w) => (
                   <button
-                    key={m}
-                    onClick={() => setPay(m)}
-                    className={cx('rounded-2xl py-3 text-sm font-semibold transition', pay === m ? 'bg-bordo text-creme' : 'bg-white text-bordo ring-1 ring-bordo/5')}
+                    key={w}
+                    onClick={() => setPayWhen(w)}
+                    className={cx(
+                      'rounded-2xl px-2 py-3 text-sm font-semibold leading-tight transition',
+                      payWhen === w ? 'bg-bordo text-creme' : 'bg-white text-bordo ring-1 ring-bordo/5',
+                      !menu.pix && 'col-span-2',
+                    )}
                   >
-                    {m === 'pix' ? 'Pix' : 'Dinheiro'}
+                    {w === 'agora' ? 'Pagar agora com Pix' : `Pagar na ${ful === 'retirada' ? 'retirada' : 'entrega'}`}
                   </button>
                 ))}
               </div>
+              {payWhen === 'entrega' && (
+                <div className="grid grid-cols-2 gap-2">
+                  {(['pix', 'dinheiro'] as const).map((m) => (
+                    <button
+                      key={m}
+                      onClick={() => setPay(m)}
+                      className={cx('rounded-2xl py-2.5 text-sm font-semibold transition', pay === m ? 'bg-cereja text-white' : 'bg-white text-bordo ring-1 ring-bordo/5')}
+                    >
+                      {m === 'pix' ? 'Pix' : 'Dinheiro'}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {payWhen === 'entrega' && pay === 'dinheiro' && (
+                <PublicInput value={changeFor} onChange={setChangeFor} placeholder="Troco para quanto? (opcional)" inputMode="decimal" />
+              )}
+              {payWhen === 'agora' && <p className="px-1 text-xs text-bordo/55">O QR Code e o Pix copia e cola aparecem assim que você enviar o pedido.</p>}
               <textarea
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
@@ -288,6 +450,7 @@ export default function PublicOrder() {
             <div className="flex-1">
               <p className="text-xs text-bordo/50">{count ? `${count} brownie${count > 1 ? 's' : ''}` : 'Nenhum item'}</p>
               <p className="font-display text-xl font-semibold text-bordo">{brl(total)}</p>
+              {fee > 0 && <p className="text-[11px] text-bordo/50">com entrega de {brl(fee)}</p>}
             </div>
             <button
               onClick={submit}
@@ -357,5 +520,24 @@ function PublicInput({
         className,
       )}
     />
+  );
+}
+
+/** Confere o WhatsApp do cliente e pede para ele confirmar que está certo */
+function PhoneFeedback({ phone, confirmed, onConfirm }: { phone: string; confirmed: boolean; onConfirm: (v: boolean) => void }) {
+  const ph = checkPhone(phone);
+  if (!ph.ok) return ph.error ? <p className="mt-1.5 px-1 text-xs font-semibold text-cereja">{ph.error}</p> : null;
+  return (
+    <label
+      className={cx(
+        'mt-2 flex cursor-pointer items-center gap-2.5 rounded-2xl px-3 py-2.5 text-sm ring-1 transition',
+        confirmed ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-amber-50 text-amber-900 ring-amber-200',
+      )}
+    >
+      <input type="checkbox" checked={confirmed} onChange={(e) => onConfirm(e.target.checked)} className="h-5 w-5 accent-emerald-600" />
+      <span>
+        Meu WhatsApp é <b>{ph.pretty}</b> — está certo
+      </span>
+    </label>
   );
 }

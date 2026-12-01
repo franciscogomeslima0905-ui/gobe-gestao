@@ -268,4 +268,11 @@ export interface AppSettings {
   pix: { type: PixKeyType; key: string; name: string; city: string };
   /** limite de fatias por dia (0 = sem limite) */
   capacity: number;
+  /** bairros atendidos e a taxa de entrega de cada um (0 = a combinar) */
+  zones: DeliveryZone[];
+}
+
+export interface DeliveryZone {
+  name: string;
+  fee: number;
 }

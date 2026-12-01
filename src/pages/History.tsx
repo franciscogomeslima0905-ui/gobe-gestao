@@ -1,4 +1,4 @@
-import { ArrowLeft, CakeSlice, Download, History as HistoryIcon, MessageCircle, Receipt, Users, Wallet, X } from 'lucide-react';
+import { ArrowLeft, CakeSlice, Check, HeartHandshake, Download, History as HistoryIcon, MessageCircle, Receipt, Users, Wallet, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import OrderActions from '../components/OrderActions';
@@ -18,7 +18,7 @@ export default function HistoryPage() {
   const { orders } = useData();
   const [params, setParams] = useSearchParams();
   const selectedCustomer = params.get('cliente');
-  const [view, setView] = useState<'pedidos' | 'clientes'>('pedidos');
+  const [view, setView] = useState<'pedidos' | 'clientes' | 'chamar'>('pedidos');
 
   if (selectedCustomer) return <CustomerDetail name={selectedCustomer} onBack={() => setParams({})} />;
 
@@ -34,11 +34,18 @@ export default function HistoryPage() {
             options={[
               { value: 'pedidos', label: 'Pedidos' },
               { value: 'clientes', label: 'Clientes' },
+              { value: 'chamar', label: 'Chamar de volta' },
             ]}
           />
         }
       />
-      {view === 'pedidos' ? <OrdersList orders={orders} /> : <CustomersList orders={orders} onPick={(n) => setParams({ cliente: n })} />}
+      {view === 'pedidos' ? (
+        <OrdersList orders={orders} />
+      ) : view === 'clientes' ? (
+        <CustomersList orders={orders} onPick={(n) => setParams({ cliente: n })} />
+      ) : (
+        <WinBackList orders={orders} />
+      )}
     </div>
   );
 }
@@ -330,6 +337,107 @@ function CustomerDetail({ name, onBack }: { name: string; onBack: () => void }) 
           )}
           <OrdersList orders={mine} hideCustomer />
         </>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Clientes para chamar de volta: quem não pede há mais de 30 dias    */
+/* ------------------------------------------------------------------ */
+const WINBACK_KEY = 'gobe:chamados';
+const DEFAULT_WINBACK = 'Oi, {nome}! Tudo bem? 😊 Aqui é da GB GOBÊ. Faz tempinho que você não pede seus brownies… Essa semana tem fornada fresquinha! Quer garantir o seu? 🍫';
+
+function readContacted(): Record<string, string> {
+  try {
+    return JSON.parse(localStorage.getItem(WINBACK_KEY) || '{}') as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+function WinBackList({ orders }: { orders: OrderFull[] }) {
+  const [days, setDays] = useState(30);
+  const [text, setText] = useState(DEFAULT_WINBACK);
+  const [contacted, setContacted] = useState<Record<string, string>>(readContacted);
+  const today = new Date().toISOString().slice(0, 10);
+
+  const list = useMemo(() => {
+    const limit = new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
+    return customerStats(orders)
+      .filter((c) => c.last < limit && whatsappLink(c.phone))
+      .sort((a, b) => b.orders - a.orders || b.last.localeCompare(a.last));
+  }, [orders, days]);
+
+  const since = (iso: string) => Math.max(0, Math.round((Date.parse(today) - Date.parse(iso)) / 86400_000));
+
+  const mark = (key: string) => {
+    const next = { ...contacted, [key]: today };
+    setContacted(next);
+    try {
+      localStorage.setItem(WINBACK_KEY, JSON.stringify(next));
+    } catch {
+      /* sem armazenamento: só nesta tela */
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <Card>
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex-1">
+            <p className="flex items-center gap-2 font-semibold text-bordo">
+              <HeartHandshake className="h-5 w-5 text-cereja" /> Clientes que sumiram
+            </p>
+            <p className="text-sm text-bordo/55">Mande uma mensagem e traga de volta quem já gostou dos brownies.</p>
+          </div>
+          <Select value={String(days)} onChange={(e) => setDays(Number(e.target.value))} className="w-auto">
+            <option value="15">Sem pedir há 15+ dias</option>
+            <option value="30">Sem pedir há 30+ dias</option>
+            <option value="60">Sem pedir há 60+ dias</option>
+          </Select>
+        </div>
+        <label className="mt-4 block text-xs font-semibold text-bordo/60">
+          Mensagem ({'{nome}'} vira o primeiro nome do cliente)
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            rows={3}
+            className="mt-1 w-full rounded-xl border-0 bg-creme-50 p-3 text-sm text-bordo ring-1 ring-bordo/10 focus:outline-none focus:ring-2 focus:ring-cereja/40"
+          />
+        </label>
+      </Card>
+
+      {!list.length ? (
+        <EmptyState icon={Users} title="Ninguém sumido por aqui" text="Todos os clientes com WhatsApp pediram recentemente. 💕" />
+      ) : (
+        <Card className="divide-y divide-bordo/5 p-0">
+          {list.map((c) => {
+            const first = c.name.trim().split(/\s+/)[0];
+            const done = contacted[c.key];
+            return (
+              <div key={c.key} className={cx('flex items-center gap-3 px-4 py-3', done && 'opacity-50')}>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold text-bordo">{c.name}</p>
+                  <p className="text-xs text-bordo/55">
+                    Último pedido há {since(c.last)} dias · {num(c.orders)} pedido(s) · {brl(c.total)}
+                    {done ? ` · chamado em ${fmtDate(done)}` : ''}
+                  </p>
+                </div>
+                <a
+                  href={whatsappLink(c.phone, text.split('{nome}').join(first)) ?? undefined}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => mark(c.key)}
+                  className="flex shrink-0 items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-700"
+                >
+                  {done ? <Check className="h-4 w-4" /> : <MessageCircle className="h-4 w-4" />}
+                  {done ? 'De novo' : 'Chamar'}
+                </a>
+              </div>
+            );
+          })}
+        </Card>
       )}
     </div>
   );

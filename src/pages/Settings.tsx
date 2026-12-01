@@ -1,4 +1,4 @@
-import { CakeSlice, Database, DownloadCloud, FileSpreadsheet, Info, Palette, Pencil, Plus, QrCode, ShieldCheck, UploadCloud } from 'lucide-react';
+import { Bike, CakeSlice, Database, DownloadCloud, FileSpreadsheet, Info, Palette, Pencil, Plus, QrCode, ShieldCheck, Trash2, UploadCloud } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useSettings } from '../context/SettingsContext';
 import { Button, Card, Checkbox, Field, Input, Modal, MoneyInput, PageHeader, SectionTitle, Select, StatusBadge, cx } from '../components/ui';
@@ -10,7 +10,7 @@ import { productLabel } from '../lib/calc';
 import { PAYMENT_METHOD_LABEL, PAYMENT_STATUS_LABEL, STATUS_META } from '../lib/constants';
 import { exportExcel, exportJSON } from '../lib/export';
 import { brl, fmtDate, fmtDateTime, fmtPhone, todayISO } from '../lib/format';
-import type { DisplayStatus, PixKeyType, Product } from '../lib/types';
+import type { DeliveryZone, DisplayStatus, PixKeyType, Product } from '../lib/types';
 
 export default function SettingsPage() {
   const { products, orders, payments, setProductActive, exportBackup, restoreBackup, getOrder } = useData();
@@ -220,6 +220,7 @@ export default function SettingsPage() {
       </div>
 
       <PixCapacityCard />
+      <ZonesCard />
 
       <Card>
         <SectionTitle icon={Palette} title="Legenda de cores" />
@@ -366,6 +367,64 @@ function PixCapacityCard() {
           </div>
         </div>
       )}
+    </Card>
+  );
+}
+
+/** Bairros atendidos e taxa de entrega de cada um */
+function ZonesCard() {
+  const { settings, save, available } = useSettings();
+  const { toast } = useUI();
+  const [zones, setZones] = useState<DeliveryZone[]>(settings.zones);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => setZones(settings.zones), [settings.zones]);
+
+  const edit = (i: number, patch: Partial<DeliveryZone>) => setZones((z) => z.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+
+  const submit = async () => {
+    setSaving(true);
+    try {
+      await save({ zones: zones.map((z) => ({ name: z.name.trim(), fee: Math.max(0, z.fee) })).filter((z) => z.name) });
+      toast('Bairros salvos!');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!available) return null;
+  return (
+    <Card>
+      <SectionTitle icon={Bike} title="Bairros e taxa de entrega" subtitle="Aparecem no pedido e na página /pedir. Taxa 0 = a combinar." />
+      <div className="space-y-2">
+        {zones.map((z, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <Input value={z.name} onChange={(e) => edit(i, { name: e.target.value })} placeholder="Nome do bairro" className="flex-1" />
+            <div className="w-32 shrink-0">
+              <MoneyInput value={z.fee} onChange={(v) => edit(i, { fee: v })} />
+            </div>
+            <button
+              type="button"
+              onClick={() => setZones((all) => all.filter((_, j) => j !== i))}
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-bordo/40 hover:bg-cereja/10 hover:text-cereja"
+              aria-label={`Remover ${z.name}`}
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          </div>
+        ))}
+        {!zones.length && <p className="text-sm text-bordo/50">Nenhum bairro cadastrado.</p>}
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button variant="secondary" icon={Plus} onClick={() => setZones((z) => [...z, { name: '', fee: 0 }])}>
+          Adicionar bairro
+        </Button>
+        <Button onClick={submit} loading={saving}>
+          Salvar bairros
+        </Button>
+      </div>
     </Card>
   );
 }

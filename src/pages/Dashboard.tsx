@@ -25,6 +25,7 @@ import {
   Hourglass,
   PackageCheck,
   QrCode,
+  Sparkles,
   Receipt,
   TrendingUp,
   Trophy,
@@ -36,6 +37,7 @@ import { useNavigate } from 'react-router-dom';
 import { CountBars, Donut, EvolutionArea, HorizontalBars, MoneyBars } from '../components/Charts';
 import PeriodFilter, { defaultPeriod } from '../components/PeriodFilter';
 import QuickPixModal from '../components/QuickPixModal';
+import DiscountAIModal from '../components/DiscountAIModal';
 import { Card, EmptyState, IconButton, PageHeader, SectionTitle, StatCard, cx } from '../components/ui';
 import { useAuth } from '../context/AuthContext';
 import { useData } from '../context/DataContext';
@@ -126,6 +128,7 @@ export default function Dashboard() {
   const alerts = useMemo(() => buildAlerts(orders, ingredients).slice(0, 6), [orders, ingredients]);
 
   const [pixOpen, setPixOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
   const greeting = now.getHours() < 12 ? 'Bom dia' : now.getHours() < 18 ? 'Boa tarde' : 'Boa noite';
 
   return (
@@ -135,22 +138,38 @@ export default function Dashboard() {
         subtitle={capFirst(fmtPattern(now, "EEEE, dd 'de' MMMM 'de' yyyy"))}
       />
 
-      {/* Cobrança rápida por Pix */}
-      <button
-        type="button"
-        onClick={() => setPixOpen(true)}
-        className="flex w-full items-center gap-4 rounded-3xl bg-cereja p-4 text-left text-white shadow-lg shadow-cereja/25 transition hover:bg-bordo active:scale-[0.99] sm:p-5"
-      >
-        <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-white/15">
-          <QrCode className="h-7 w-7" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-lg font-semibold leading-tight">Cobrar com Pix</span>
-          <span className="block text-sm text-white/80">Gerar QR Code para o cliente pagar agora</span>
-        </span>
-        <ChevronRight className="h-6 w-6 shrink-0 text-white/80" />
-      </button>
+      {/* Atalhos: cobrar com Pix e assistente de descontos */}
+      <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+        <button
+          type="button"
+          onClick={() => setPixOpen(true)}
+          className="flex w-full items-center gap-4 rounded-3xl bg-cereja p-4 text-left text-white shadow-lg shadow-cereja/25 transition hover:bg-bordo active:scale-[0.99] sm:p-5"
+        >
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-white/15">
+            <QrCode className="h-7 w-7" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-lg font-semibold leading-tight">Cobrar com Pix</span>
+            <span className="block text-sm text-white/80">Gerar QR Code para o cliente pagar agora</span>
+          </span>
+          <ChevronRight className="h-6 w-6 shrink-0 text-white/80" />
+        </button>
+        <button
+          type="button"
+          onClick={() => setAiOpen(true)}
+          className="flex w-full items-center gap-3 rounded-3xl bg-white p-4 text-left ring-1 ring-bordo/10 transition hover:ring-cereja/40 active:scale-[0.99] sm:p-5"
+        >
+          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-rosa-50 text-cereja">
+            <Sparkles className="h-6 w-6" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold leading-tight text-bordo">Perguntar à IA</span>
+            <span className="block text-sm text-bordo/55">Quanto de desconto posso dar?</span>
+          </span>
+        </button>
+      </div>
       {pixOpen && <QuickPixModal onClose={() => setPixOpen(false)} />}
+      {aiOpen && <DiscountAIModal onClose={() => setAiOpen(false)} />}
 
       {/* Faturamento fixo */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
