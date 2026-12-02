@@ -6,10 +6,9 @@ import OrderForm from '../components/OrderForm';
 import { PageHeader } from '../components/ui';
 import { useData } from '../context/DataContext';
 import { useUI } from '../context/UIContext';
-import { DELIVERY_DAYS } from '../lib/constants';
+import { DELIVERY_DAYS, SLUG_BY_WEEKDAY } from '../lib/constants';
 import { brl, fmtDate, parseDay } from '../lib/format';
 
-const SLUG_BY_WEEKDAY: Record<number, string> = { 1: 'segunda', 3: 'quarta', 5: 'sexta', 6: 'sabado', 0: 'domingo' };
 
 export default function NewOrder() {
   const [formKey, setFormKey] = useState(0);

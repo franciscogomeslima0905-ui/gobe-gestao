@@ -10,6 +10,7 @@ import type { Fulfillment, ItemDraft, OrderDraft, PaymentMethod, PaymentStatus, 
 import { useSettings } from '../context/SettingsContext';
 import PasteOrderModal from './PasteOrderModal';
 import { checkPhone, whatsappTestLink } from '../lib/phone';
+import { comboDescription, comboNormal, comboOptions } from '../lib/combos';
 import { quoteDelivery } from '../lib/deliveryQuote';
 import { Button, Field, IconButton, Input, MoneyInput, Segmented, Select, Textarea, cx } from './ui';
 
@@ -113,6 +114,28 @@ export default function OrderForm({ orderId, initial, onDone, onCancel, inPage }
     return list;
   };
 
+  /* Combo: entra como os brownies de verdade + o desconto do combo (produção e estoque continuam certos) */
+  const addCombo = (id: string) => {
+    const combo = settings.combos.find((c) => c.id === id);
+    if (!combo) return;
+    const lines: ItemDraft[] = [];
+    for (const kind of ['trad', 'rech'] as const) {
+      const qty = combo[kind];
+      const prod = comboOptions(products, kind)[0];
+      if (!qty) continue;
+      if (!prod) return toast(`Cadastre o ${kind === 'trad' ? 'Brownie (tradicional)' : 'Recheadíssimo'} nos produtos para usar os combos.`, 'error');
+      lines.push({ key: uid(), product_id: prod.id, product_name: prod.name, flavor: prod.flavor, unit_price: prod.price, quantity: qty, produced_qty: 0 });
+    }
+    const discount = Math.max(0, comboNormal(combo, products) - combo.price);
+    setDraft((d) => ({
+      ...d,
+      items: [...d.items.filter((i) => i.product_name), ...lines],
+      discount: round2(d.discount + discount),
+      notes: `🎁 Combo: ${combo.name}${d.notes ? `\n${d.notes}` : ''}`,
+    }));
+    toast(`${combo.name} adicionado. Troque o sabor dos recheadíssimos se precisar.`);
+  };
+
   const updateItem = (key: string, patch: Partial<ItemDraft>) =>
     setDraft((d) => ({ ...d, items: d.items.map((i) => (i.key === key ? { ...i, ...patch } : i)) }));
 
@@ -135,7 +158,7 @@ export default function OrderForm({ orderId, initial, onDone, onCancel, inPage }
     const e: Record<string, string> = {};
     if (!draft.customer_name.trim()) e.customer_name = 'Informe o nome do cliente';
     if (!draft.delivery_date) e.delivery_date = 'Informe a data de entrega';
-    else if (isNoDeliveryDay(draft.delivery_date)) e.delivery_date = 'Não realizamos entregas às terças e quintas-feiras';
+    else if (isNoDeliveryDay(draft.delivery_date)) e.delivery_date = 'Não fazemos entregas nesse dia da semana';
     if (!draft.order_date) e.order_date = 'Informe a data do pedido';
     const valid = draft.items.filter((i) => i.product_name && i.quantity > 0);
     if (!valid.length) e.items = 'Adicione pelo menos um produto';
@@ -358,9 +381,23 @@ export default function OrderForm({ orderId, initial, onDone, onCancel, inPage }
             );
           })}
           {errors.items && <p className="text-xs text-cereja">{errors.items}</p>}
-          <Button type="button" variant="soft" icon={Plus} onClick={() => set('items', [...draft.items, newItem(products)])}>
-            Adicionar outro produto
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="soft" icon={Plus} onClick={() => set('items', [...draft.items, newItem(products)])}>
+              Adicionar outro produto
+            </Button>
+            {settings.combos.some((c) => c.active) && (
+              <Select value="" onChange={(e) => addCombo(e.target.value)} className="w-auto">
+                <option value="">🎁 Adicionar combo…</option>
+                {settings.combos
+                  .filter((c) => c.active)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} · {comboDescription(c)} · {brl(c.price)}
+                    </option>
+                  ))}
+              </Select>
+            )}
+          </div>
         </div>
       </Section>
 

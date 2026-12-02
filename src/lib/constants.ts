@@ -8,17 +8,22 @@ export interface DeliveryDay {
   offset: number;
 }
 
-/** Não há entregas às terças e quintas */
+/** Entregas todos os dias da semana */
 export const DELIVERY_DAYS: DeliveryDay[] = [
   { slug: 'segunda', label: 'Segunda-feira', short: 'Seg', offset: 0 },
+  { slug: 'terca', label: 'Terça-feira', short: 'Ter', offset: 1 },
   { slug: 'quarta', label: 'Quarta-feira', short: 'Qua', offset: 2 },
+  { slug: 'quinta', label: 'Quinta-feira', short: 'Qui', offset: 3 },
   { slug: 'sexta', label: 'Sexta-feira', short: 'Sex', offset: 4 },
   { slug: 'sabado', label: 'Sábado', short: 'Sáb', offset: 5 },
   { slug: 'domingo', label: 'Domingo', short: 'Dom', offset: 6 },
 ];
 
-/** getDay(): 0 = domingo ... 6 = sábado */
-export const NO_DELIVERY_WEEKDAYS = [2, 4];
+/** getDay(): 0 = domingo ... 6 = sábado · dias SEM entrega (hoje: nenhum) */
+export const NO_DELIVERY_WEEKDAYS: number[] = [];
+
+/** getDay() -> slug da página de entregas */
+export const SLUG_BY_WEEKDAY: Record<number, string> = { 0: 'domingo', 1: 'segunda', 2: 'terca', 3: 'quarta', 4: 'quinta', 5: 'sexta', 6: 'sabado' };
 
 export const STATUS_META: Record<
   DisplayStatus,

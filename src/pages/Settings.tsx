@@ -10,7 +10,8 @@ import { productLabel } from '../lib/calc';
 import { PAYMENT_METHOD_LABEL, PAYMENT_STATUS_LABEL, STATUS_META } from '../lib/constants';
 import { exportExcel, exportJSON } from '../lib/export';
 import { brl, fmtDate, fmtDateTime, fmtPhone, todayISO } from '../lib/format';
-import type { DeliveryZone, DisplayStatus, PixKeyType, Product } from '../lib/types';
+import type { Combo, DeliveryZone, DisplayStatus, PixKeyType, Product } from '../lib/types';
+import { comboDescription, comboNormal, slugify } from '../lib/combos';
 
 export default function SettingsPage() {
   const { products, orders, payments, setProductActive, exportBackup, restoreBackup, getOrder } = useData();
@@ -221,6 +222,7 @@ export default function SettingsPage() {
 
       <PixCapacityCard />
       <ZonesCard />
+      <CombosCard />
 
       <Card>
         <SectionTitle icon={Palette} title="Legenda de cores" />
@@ -423,6 +425,96 @@ function ZonesCard() {
         </Button>
         <Button onClick={submit} loading={saving}>
           Salvar bairros
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+/** Combos com preço promocional (aparecem no pedido, no /pedir e no site) */
+function CombosCard() {
+  const { settings, save, available } = useSettings();
+  const { products } = useData();
+  const { toast } = useUI();
+  const [combos, setCombos] = useState<Combo[]>(settings.combos);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => setCombos(settings.combos), [settings.combos]);
+
+  const edit = (i: number, patch: Partial<Combo>) => setCombos((c) => c.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+
+  const submit = async () => {
+    setSaving(true);
+    try {
+      const clean = combos
+        .filter((c) => c.name.trim() && c.trad + c.rech > 0)
+        .map((c) => ({ ...c, name: c.name.trim(), id: c.id || slugify(c.name) }));
+      await save({ combos: clean });
+      toast('Combos salvos!');
+    } catch (e) {
+      toast(errorMessage(e), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!available) return null;
+  return (
+    <Card>
+      <SectionTitle icon={CakeSlice} title="Combos" subtitle="Preço normal calculado pelos produtos Brownie e Recheadíssimo." />
+      <div className="space-y-3">
+        {combos.map((c, i) => {
+          const normal = comboNormal(c, products);
+          return (
+            <div key={c.id || i} className={cx('rounded-2xl p-3 ring-1 ring-bordo/10', !c.active && 'opacity-60')}>
+              <div className="flex items-center gap-2">
+                <Input value={c.name} onChange={(e) => edit(i, { name: e.target.value })} placeholder="Nome do combo" className="flex-1 font-semibold" />
+                <button
+                  type="button"
+                  onClick={() => setCombos((all) => all.filter((_, j) => j !== i))}
+                  className="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-bordo/40 hover:bg-cereja/10 hover:text-cereja"
+                  aria-label={`Remover ${c.name}`}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="mt-2 grid grid-cols-3 gap-2">
+                <Field label="Tradicionais">
+                  <Input type="number" min={0} inputMode="numeric" value={c.trad} onChange={(e) => edit(i, { trad: Math.max(0, Number(e.target.value) || 0) })} />
+                </Field>
+                <Field label="Recheadíssimos">
+                  <Input type="number" min={0} inputMode="numeric" value={c.rech} onChange={(e) => edit(i, { rech: Math.max(0, Number(e.target.value) || 0) })} />
+                </Field>
+                <Field label="Preço do combo">
+                  <MoneyInput value={c.price} onChange={(v) => edit(i, { price: v })} />
+                </Field>
+              </div>
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-bordo/60">
+                <span>
+                  {comboDescription(c) || 'Escolha as quantidades'}
+                  {normal > 0 && (
+                    <>
+                      {' · '}normal <s>{brl(normal)}</s>
+                      {normal > c.price && <b className="ml-1 text-emerald-700">economia de {brl(normal - c.price)}</b>}
+                    </>
+                  )}
+                </span>
+                <label className="flex cursor-pointer items-center gap-1.5 font-semibold">
+                  <input type="checkbox" checked={c.active} onChange={(e) => edit(i, { active: e.target.checked })} className="h-4 w-4 accent-cereja" />
+                  Ativo
+                </label>
+              </div>
+            </div>
+          );
+        })}
+        {!combos.length && <p className="text-sm text-bordo/50">Nenhum combo cadastrado.</p>}
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button variant="secondary" icon={Plus} onClick={() => setCombos((c) => [...c, { id: '', name: '', trad: 1, rech: 1, price: 0, active: true }])}>
+          Novo combo
+        </Button>
+        <Button onClick={submit} loading={saving}>
+          Salvar combos
         </Button>
       </div>
     </Card>

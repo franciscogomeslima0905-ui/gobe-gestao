@@ -270,6 +270,20 @@ export interface AppSettings {
   capacity: number;
   /** bairros atendidos e a taxa de entrega de cada um (0 = a combinar) */
   zones: DeliveryZone[];
+  /** combos com preço promocional */
+  combos: Combo[];
+}
+
+export interface Combo {
+  id: string;
+  name: string;
+  /** quantos brownies tradicionais */
+  trad: number;
+  /** quantos recheadíssimos */
+  rech: number;
+  /** preço promocional do combo */
+  price: number;
+  active: boolean;
 }
 
 export interface DeliveryZone {

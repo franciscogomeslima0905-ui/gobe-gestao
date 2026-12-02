@@ -30,7 +30,7 @@ import { useStock } from '../context/StockContext';
 import { useUI } from '../context/UIContext';
 import { buildAlerts } from '../lib/alerts';
 import { customerKey } from '../lib/calc';
-import { DELIVERY_DAYS } from '../lib/constants';
+import { DELIVERY_DAYS, NO_DELIVERY_WEEKDAYS, SLUG_BY_WEEKDAY } from '../lib/constants';
 import { brl, fmtDate, fmtPhone, normalize, toISODate } from '../lib/format';
 import Logo from './Logo';
 import { cx } from './ui';
@@ -47,7 +47,9 @@ const ENTREGAS = '__entregas__';
 
 /** Hoje, se for dia de entrega; senão, o próximo */
 export function nextDeliveryDay(): { slug: string; date: string } {
-  const bySlug: Record<number, string> = { 1: 'segunda', 3: 'quarta', 5: 'sexta', 6: 'sabado', 0: 'domingo' };
+  const bySlug: Record<number, string> = Object.fromEntries(
+    Object.entries(SLUG_BY_WEEKDAY).filter(([wd]) => !NO_DELIVERY_WEEKDAYS.includes(Number(wd))),
+  );
   const d = new Date();
   for (let i = 0; i < 7; i++) {
     const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + i);

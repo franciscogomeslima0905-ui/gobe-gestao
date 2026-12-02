@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   pix: { type: 'telefone', key: '', name: 'GB GOBE', city: 'TRAMANDAI' },
   capacity: 0,
   zones: [],
+  combos: [],
 };
 
 interface SettingsValue {
@@ -36,6 +37,21 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     return {
       pix: { ...DEFAULT_SETTINGS.pix, ...(pix ?? {}) },
       capacity: Number(cap?.value) || 0,
+      combos: (() => {
+        const c = (get('combos') as { combos?: AppSettings['combos'] } | undefined)?.combos;
+        return Array.isArray(c)
+          ? c
+              .map((x) => ({
+                id: String(x.id ?? ''),
+                name: String(x.name ?? ''),
+                trad: Math.max(0, Number(x.trad) || 0),
+                rech: Math.max(0, Number(x.rech) || 0),
+                price: Number(x.price) || 0,
+                active: x.active !== false,
+              }))
+              .filter((x) => x.id && x.name)
+          : [];
+      })(),
       zones: Array.isArray(zones) ? zones.map((z) => ({ name: String(z.name ?? ''), fee: Number(z.fee) || 0 })).filter((z) => z.name) : [],
     };
   }, [t.rows]);
@@ -46,6 +62,7 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
       if (patch.pix) rows.push({ id: 'pix', value: patch.pix });
       if (patch.capacity !== undefined) rows.push({ id: 'capacity', value: { value: patch.capacity } });
       if (patch.zones) rows.push({ id: 'delivery_zones', value: { zones: patch.zones } });
+      if (patch.combos) rows.push({ id: 'combos', value: { combos: patch.combos } });
       if (!rows.length) return;
       const { data, error } = await supabase.from('app_settings').upsert(rows, { onConflict: 'id' }).select();
       if (error) throw error;

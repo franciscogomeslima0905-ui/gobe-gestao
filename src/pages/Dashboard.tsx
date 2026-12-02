@@ -44,7 +44,7 @@ import { useData } from '../context/DataContext';
 import { useStock } from '../context/StockContext';
 import { useUI } from '../context/UIContext';
 import { buildAlerts } from '../lib/alerts';
-import { DELIVERY_DAYS, NO_DELIVERY_WEEKDAYS } from '../lib/constants';
+import { DELIVERY_DAYS, NO_DELIVERY_WEEKDAYS, SLUG_BY_WEEKDAY } from '../lib/constants';
 import { brl, capFirst, fmtPattern, num, parseDay, round2, toISODate, todayISO } from '../lib/format';
 import { daysOf, getRange, inRange, weekEnd, weekStart, type PeriodState, type Range } from '../lib/period';
 import { active, cashIn, customerStats, flavorStats, ordersIn, productStats } from '../lib/stats';
@@ -369,7 +369,6 @@ function AlertsCard({ alerts }: { alerts: ReturnType<typeof buildAlerts> }) {
   );
 }
 
-const SLUG_BY_WEEKDAY: Record<number, string> = { 1: 'segunda', 3: 'quarta', 5: 'sexta', 6: 'sabado', 0: 'domingo' };
 
 function DeliveryCalendar({ orders }: { orders: OrderFull[] }) {
   const [month, setMonth] = useState(() => startOfMonth(new Date()));

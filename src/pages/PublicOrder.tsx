@@ -20,6 +20,21 @@ interface MenuProduct {
   flavor: string | null;
   price: number;
 }
+interface MenuCombo {
+  id: string;
+  name: string;
+  trad: number;
+  rech: number;
+  price: number;
+  normal: number;
+}
+/** combo no carrinho: o produto escolhido para cada brownie do combo */
+interface CartCombo {
+  key: string;
+  id: string;
+  trad: string[];
+  rech: string[];
+}
 interface MenuDay {
   date: string;
   full: boolean;
@@ -28,7 +43,15 @@ interface MenuDay {
 const wa = (text: string) => `https://wa.me/${WHATSAPP}?text=${encodeURIComponent(text)}`;
 
 export default function PublicOrder() {
-  const [menu, setMenu] = useState<{ products: MenuProduct[]; days: MenuDay[]; pix: AppSettings['pix'] | null; zones: DeliveryZone[] } | null>(null);
+  const [menu, setMenu] = useState<{
+    products: MenuProduct[];
+    days: MenuDay[];
+    pix: AppSettings['pix'] | null;
+    zones: DeliveryZone[];
+    combos: MenuCombo[];
+    comboOptions: { trad: MenuProduct[]; rech: MenuProduct[] };
+  } | null>(null);
+  const [cartCombos, setCartCombos] = useState<CartCombo[]>([]);
   const [zone, setZone] = useState('');
   const [quote, setQuote] = useState<DeliveryQuote | null>(null);
   const [quoting, setQuoting] = useState(false);
@@ -59,11 +82,29 @@ export default function PublicOrder() {
       .rpc('get_site_menu')
       .then(({ data, error: e }) => {
         if (e || !data) return setLoadError(true);
-        const d = data as { products: MenuProduct[]; days: MenuDay[]; pix?: Partial<AppSettings['pix']>; zones?: DeliveryZone[] };
+        const d = data as {
+          products: MenuProduct[];
+          days: MenuDay[];
+          pix?: Partial<AppSettings['pix']>;
+          zones?: DeliveryZone[];
+          combos?: MenuCombo[];
+          combo_options?: { trad?: MenuProduct[]; rech?: MenuProduct[] };
+        };
+        const num = (p: MenuProduct) => ({ ...p, price: Number(p.price) });
+        const combos = (d.combos ?? []).map((c) => ({ ...c, price: Number(c.price), normal: Number(c.normal), trad: Number(c.trad) || 0, rech: Number(c.rech) || 0 }));
+        const comboOptions = { trad: (d.combo_options?.trad ?? []).map(num), rech: (d.combo_options?.rech ?? []).map(num) };
         const zones = (d.zones ?? []).map((z) => ({ name: String(z.name), fee: Number(z.fee) || 0 })).filter((z) => z.name);
         const products = d.products.map((p) => ({ ...p, price: Number(p.price) }));
         const pix = d.pix && d.pix.key ? { type: d.pix.type ?? 'telefone', key: d.pix.key, name: d.pix.name ?? 'GB GOBE', city: d.pix.city ?? 'TRAMANDAI' } : null;
-        setMenu({ products, days: d.days, pix, zones });
+        setMenu({ products, days: d.days, pix, zones, combos, comboOptions });
+
+        // Combo escolhido no site da bio (?combo=casal-perfeito)
+        const comboId = new URLSearchParams(window.location.search).get('combo');
+        const c = combos.find((x) => x.id === comboId);
+        if (c) {
+          setCartCombos([newCartCombo(c, comboOptions)]);
+          setTimeout(() => document.getElementById('combos')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300);
+        }
 
         // Produto escolhido no site da bio (?item=nutella): já entra no carrinho ou fica em destaque
         const item = new URLSearchParams(window.location.search).get('item');
@@ -99,9 +140,35 @@ export default function PublicOrder() {
       setQuoteMsg(zones.length ? 'Cálculo automático indisponível: vale a taxa do bairro.' : 'A taxa de entrega a gente combina pelo WhatsApp.');
     } else setQuoteMsg(r.error);
   };
-  const subtotal = items.reduce((s, i) => s + i.qty * i.price, 0);
+  const opts = menu?.comboOptions ?? { trad: [], rech: [] };
+  const priceOf = (id: string, kind: 'trad' | 'rech') => opts[kind].find((p) => p.id === id)?.price ?? opts[kind][0]?.price ?? 0;
+  /** preço do combo + diferença de sabores mais caros */
+  const comboPrice = (cc: CartCombo) => {
+    const def = menu?.combos.find((c) => c.id === cc.id);
+    if (!def) return 0;
+    const base = (kind: 'trad' | 'rech') => (opts[kind][0]?.price ?? 0) * def[kind];
+    const chosen = (kind: 'trad' | 'rech') => cc[kind].reduce((s, id) => s + priceOf(id, kind), 0);
+    return Math.round((def.price + chosen('trad') - base('trad') + chosen('rech') - base('rech')) * 100) / 100;
+  };
+  const combosTotal = cartCombos.reduce((s, c) => s + comboPrice(c), 0);
+  const combosCount = cartCombos.reduce((s, c) => s + c.trad.length + c.rech.length, 0);
+  const subtotal = items.reduce((s, i) => s + i.qty * i.price, 0) + combosTotal;
   const total = subtotal + fee;
-  const count = items.reduce((s, i) => s + i.qty, 0);
+  const count = items.reduce((s, i) => s + i.qty, 0) + combosCount;
+
+  const addCombo = (c: MenuCombo) => {
+    setCartCombos((list) => [...list, newCartCombo(c, opts)]);
+  };
+  const pickComboFlavor = (key: string, kind: 'trad' | 'rech', index: number, productId: string) =>
+    setCartCombos((list) => list.map((c) => (c.key === key ? { ...c, [kind]: c[kind].map((x, i) => (i === index ? productId : x)) } : c)));
+  const comboLine = (cc: CartCombo) => {
+    const def = menu?.combos.find((c) => c.id === cc.id);
+    const label = (id: string, kind: 'trad' | 'rech') => {
+      const p = opts[kind].find((x) => x.id === id);
+      return p ? productLabel(p.name, p.flavor) : '';
+    };
+    return `${def?.name ?? 'Combo'} (${[...cc.trad.map((id) => label(id, 'trad')), ...cc.rech.map((id) => label(id, 'rech'))].join(' + ')})`;
+  };
 
   const change = (id: string, d: number) => setCart((c) => ({ ...c, [id]: Math.max(0, Math.min(50, (c[id] ?? 0) + d)) }));
 
@@ -109,6 +176,7 @@ export default function PublicOrder() {
     [
       `Olá, GB GOBÊ! 💕 ${code ? `Acabei de fazer o pedido #${code} pelo site:` : 'Quero fazer um pedido:'}`,
       '',
+      ...cartCombos.map((c) => `• 🎁 ${comboLine(c)} · ${brl(comboPrice(c))}`),
       ...items.map((i) => `• ${i.qty}× ${productLabel(i.name, i.flavor)}`),
       '',
       `Total: ${brl(total)}`,
@@ -149,6 +217,7 @@ export default function PublicOrder() {
         pay_when: payWhen,
         change_for: pay === 'dinheiro' ? changeFor : '',
         items: items.map((i) => ({ product_id: i.id, quantity: i.qty })),
+        combos: cartCombos.map((c) => ({ id: c.id, trad: c.trad, rech: c.rech })),
       },
     });
     setSending(false);
@@ -156,7 +225,7 @@ export default function PublicOrder() {
     const r = data as { code: string; total: number };
     setDone({ code: r.code, total: Number(r.total) });
     if (payWhen === 'agora' && menu?.pix) {
-      const code = pixPayload({ pix: menu.pix, capacity: 0, zones: [] }, Number(r.total), `GOBE${r.code}`);
+      const code = pixPayload({ pix: menu.pix, capacity: 0, zones: [], combos: [] }, Number(r.total), `GOBE${r.code}`);
       QRCode.toDataURL(code, { width: 520, margin: 1, color: { dark: '#581D29', light: '#FFFFFF' } })
         .then(setQr)
         .catch(() => setQr(null));
@@ -180,7 +249,7 @@ export default function PublicOrder() {
               <button
                 onClick={async () => {
                   try {
-                    await navigator.clipboard.writeText(pixPayload({ pix: menu.pix as AppSettings['pix'], capacity: 0, zones: [] }, done.total, `GOBE${done.code}`));
+                    await navigator.clipboard.writeText(pixPayload({ pix: menu.pix as AppSettings['pix'], capacity: 0, zones: [], combos: [] }, done.total, `GOBE${done.code}`));
                     setCopied(true);
                   } catch {
                     setCopied(false);
@@ -213,6 +282,7 @@ export default function PublicOrder() {
             onClick={() => {
               setDone(null);
               setCart({});
+              setCartCombos([]);
               setNotes('');
               setQr(null);
               setCopied(false);
@@ -257,6 +327,73 @@ export default function PublicOrder() {
         <div className="mt-6 space-y-6 pb-32">
           {/* Produtos */}
           <Block title="1. Escolha seus brownies">
+            {menu.combos.length > 0 && (
+              <div id="combos" className="mb-4 scroll-mt-4 space-y-2">
+                <p className="text-xs font-bold uppercase tracking-wider text-cereja">🎁 Combos com preço especial</p>
+                {menu.combos.map((c) => (
+                  <div key={c.id} className="flex items-center gap-3 rounded-2xl bg-white p-3 ring-1 ring-bordo/5">
+                    <div className="min-w-0 flex-1">
+                      <p className="font-semibold text-bordo">{c.name}</p>
+                      <p className="text-xs text-bordo/55">{comboText(c)}</p>
+                      <p className="text-sm">
+                        {c.normal > c.price && <s className="mr-1.5 text-bordo/40">{brl(c.normal)}</s>}
+                        <b className="text-cereja">{brl(c.price)}</b>
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => addCombo(c)}
+                      className="shrink-0 rounded-full bg-cereja px-4 py-2 text-sm font-bold text-white shadow-sm active:scale-95"
+                    >
+                      Adicionar
+                    </button>
+                  </div>
+                ))}
+                {cartCombos.map((cc) => {
+                  const def = menu.combos.find((c) => c.id === cc.id);
+                  if (!def) return null;
+                  return (
+                    <div key={cc.key} className="rounded-2xl bg-rosa-50 p-3 ring-2 ring-cereja/40">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-semibold text-bordo">✓ {def.name}</p>
+                        <div className="flex items-center gap-2">
+                          <b className="text-cereja">{brl(comboPrice(cc))}</b>
+                          <button
+                            type="button"
+                            onClick={() => setCartCombos((list) => list.filter((x) => x.key !== cc.key))}
+                            className="grid h-8 w-8 place-items-center rounded-full bg-white text-bordo/60 ring-1 ring-bordo/10"
+                            aria-label="Tirar combo"
+                          >
+                            <Minus className="h-4 w-4" />
+                          </button>
+                        </div>
+                      </div>
+                      {(['trad', 'rech'] as const).map((kind) =>
+                        opts[kind].length > 1
+                          ? cc[kind].map((pid, i) => (
+                              <select
+                                key={`${kind}-${i}`}
+                                value={pid}
+                                onChange={(e) => pickComboFlavor(cc.key, kind, i, e.target.value)}
+                                className="mt-2 w-full rounded-xl border-0 bg-white px-3 py-2.5 text-sm text-bordo ring-1 ring-bordo/10"
+                              >
+                                {opts[kind].map((o) => (
+                                  <option key={o.id} value={o.id}>
+                                    {kind === 'rech' ? `Recheadíssimo ${i + 1}: ` : `Tradicional ${i + 1}: `}
+                                    {o.flavor || o.name}
+                                    {o.price > opts[kind][0].price ? ` (+${brl(o.price - opts[kind][0].price)})` : ''}
+                                  </option>
+                                ))}
+                              </select>
+                            ))
+                          : null,
+                      )}
+                    </div>
+                  );
+                })}
+                <p className="pt-2 text-xs font-bold uppercase tracking-wider text-bordo/50">Ou escolha avulso</p>
+              </div>
+            )}
             <div className="space-y-2">
               {menu.products.map((p) => {
                 const q = cart[p.id] ?? 0;
@@ -540,4 +677,22 @@ function PhoneFeedback({ phone, confirmed, onConfirm }: { phone: string; confirm
       </span>
     </label>
   );
+}
+
+/** "2 tradicionais + 1 recheadíssimo" */
+function comboText(c: { trad: number; rech: number }) {
+  const parts: string[] = [];
+  if (c.trad) parts.push(`${c.trad} ${c.trad > 1 ? 'tradicionais' : 'tradicional'}`);
+  if (c.rech) parts.push(`${c.rech} ${c.rech > 1 ? 'recheadíssimos' : 'recheadíssimo'}`);
+  return parts.join(' + ');
+}
+
+/** Combo novo no carrinho, já com o sabor mais em conta em cada brownie */
+function newCartCombo(c: { id: string; trad: number; rech: number }, opts: { trad: { id: string }[]; rech: { id: string }[] }): CartCombo {
+  return {
+    key: `${c.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    id: c.id,
+    trad: Array.from({ length: c.trad }, () => opts.trad[0]?.id ?? ''),
+    rech: Array.from({ length: c.rech }, () => opts.rech[0]?.id ?? ''),
+  };
 }
