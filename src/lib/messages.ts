@@ -98,3 +98,13 @@ export function novidadeText(item: { name: string; flavor?: string | null; price
 export function novidadeLink(item: Parameters<typeof novidadeText>[0]) {
   return `https://wa.me/?text=${encodeURIComponent(novidadeText(item))}`;
 }
+
+/** Por que o pedido teve desconto (lido das anotações que o site grava) */
+export function discountReason(notes: string | null | undefined): string | null {
+  const n = notes ?? '';
+  const parts: string[] = [];
+  if (n.includes('Primeira compra')) parts.push('1ª compra pelo site (5%)');
+  const combo = n.match(/🎁 Combo: ([^\n]+)/);
+  if (combo) parts.push(`Combo: ${combo[1]}`);
+  return parts.length ? parts.join(' · ') : null;
+}

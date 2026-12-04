@@ -135,6 +135,11 @@ export function CustomerCell({ order }: { order: OrderFull }) {
         <p className={cx('font-semibold text-bordo', order.cancelled && 'line-through opacity-60')}>
           {order.customer_name}
           {order.source === 'site' && <span className="ml-1.5 rounded-full bg-sky-100 px-1.5 py-0.5 align-middle text-[10px] font-bold text-sky-700">SITE</span>}
+          {order.discount > 0 && order.notes?.includes('Primeira compra') && (
+            <span className="ml-1.5 rounded-full bg-emerald-100 px-1.5 py-0.5 align-middle text-[10px] font-bold text-emerald-700" title="Desconto automático de primeira compra pelo site">
+              1ª COMPRA −5%
+            </span>
+          )}
         </p>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-bordo/50">
           {order.delivery_time && <span>🕒 {order.delivery_time.slice(0, 5)}</span>}

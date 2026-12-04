@@ -11,6 +11,7 @@ import { useSettings } from '../context/SettingsContext';
 import PasteOrderModal from './PasteOrderModal';
 import { checkPhone, whatsappTestLink } from '../lib/phone';
 import { comboDescription, comboNormal, comboOptions } from '../lib/combos';
+import { discountReason } from '../lib/messages';
 import { quoteDelivery } from '../lib/deliveryQuote';
 import { Button, Field, IconButton, Input, MoneyInput, Segmented, Select, Textarea, cx } from './ui';
 
@@ -409,7 +410,7 @@ export default function OrderForm({ orderId, initial, onDone, onCancel, inPage }
         {/* Pagamento */}
         <Section icon={Wallet} title="Pagamento">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Desconto" error={errors.discount}>
+            <Field label="Desconto" error={errors.discount} hint={draft.discount > 0 ? discountReason(draft.notes) ?? undefined : undefined}>
               <MoneyInput value={draft.discount} onChange={(v) => set('discount', v)} />
             </Field>
             {draft.fulfillment === 'entrega' && (

@@ -74,7 +74,7 @@ export default function PublicOrder() {
   const [notes, setNotes] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ code: string; total: number } | null>(null);
+  const [done, setDone] = useState<{ code: string; total: number; first: number } | null>(null);
   const [highlight, setHighlight] = useState<string[]>([]);
 
   useEffect(() => {
@@ -180,7 +180,8 @@ export default function PublicOrder() {
       ...cartCombos.map((c) => `• 🎁 ${comboLine(c)} · ${brl(comboPrice(c))}`),
       ...items.map((i) => `• ${i.qty}× ${productLabel(i.name, i.flavor)}`),
       '',
-      `Total: ${brl(total)}`,
+      done?.first ? `Desconto de primeira compra (5%): -${brl(done.first)}` : '',
+      `Total: ${brl(done ? done.total : total)}`,
       date ? `${ful === 'retirada' ? 'Retirada' : 'Entrega'}: ${capFirst(fmtPattern(parseDay(date), "EEEE, dd/MM"))}` : '',
       ful === 'entrega' && address ? `Endereço: ${address}${zone ? ` · ${zone}` : ''}` : '',
       fee > 0 ? `Taxa de entrega: ${brl(fee)}${quote ? ` (${String(quote.km).replace('.', ',')} km)` : ''}` : '',
@@ -223,8 +224,8 @@ export default function PublicOrder() {
     });
     setSending(false);
     if (e) return setError(e.message || 'Não foi possível enviar. Tente pelo WhatsApp.');
-    const r = data as { code: string; total: number };
-    setDone({ code: r.code, total: Number(r.total) });
+    const r = data as { code: string; total: number; first_discount?: number };
+    setDone({ code: r.code, total: Number(r.total), first: Number(r.first_discount) || 0 });
     if (payWhen === 'agora' && menu?.pix) {
       const code = pixPayload({ pix: menu.pix, capacity: 0, zones: [], combos: [] }, Number(r.total), `GOBE${r.code}`);
       QRCode.toDataURL(code, { width: 520, margin: 1, color: { dark: '#581D29', light: '#FFFFFF' } })
@@ -279,6 +280,11 @@ export default function PublicOrder() {
           >
             <MessageCircle className="h-5 w-5" /> {payWhen === 'agora' ? 'Enviar comprovante no WhatsApp' : 'Enviar resumo no WhatsApp'}
           </a>
+          {done.first > 0 && (
+            <p className="mt-4 rounded-2xl bg-emerald-50 px-4 py-3 text-sm font-semibold text-emerald-800 ring-1 ring-emerald-200">
+              🎉 Você ganhou {brl(done.first)} de desconto de primeira compra! Já está no total de {brl(done.total)}.
+            </p>
+          )}
           <div className="mt-3">
             <GroupInvite />
           </div>
@@ -330,6 +336,11 @@ export default function PublicOrder() {
       ) : (
         <div className="mt-6 space-y-6 pb-32">
           {/* Produtos */}
+          <div className="rounded-2xl bg-cereja px-4 py-3 text-center text-sm font-semibold text-white shadow-sm">
+            🎉 Primeira compra pelo site? Ganhe <b>5% de desconto</b>!
+            <span className="block text-xs font-normal text-white/85">Aplicado sozinho ao enviar o pedido · 1 vez por número de WhatsApp</span>
+          </div>
+
           <Block title="1. Escolha seus brownies">
             {menu.combos.length > 0 && (
               <div id="combos" className="mb-4 scroll-mt-4 space-y-2">
