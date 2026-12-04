@@ -5,6 +5,7 @@ import { errorMessage, useUI } from '../context/UIContext';
 import { productLabel } from '../lib/calc';
 import { STATUS_META } from '../lib/constants';
 import { fmtPhone } from '../lib/format';
+import { feedbackLink } from '../lib/messages';
 import type { OrderFull, ProductionStatus } from '../lib/types';
 import { Checkbox, StatusBadge, cx } from './ui';
 
@@ -84,6 +85,12 @@ export function DeliveryButton({ order }: { order: OrderFull }) {
     if (delivered) {
       const r = await confirm({ title: 'Desfazer entrega?', message: `Marcar o pedido de ${order.customer_name} como ainda não entregue?`, confirmLabel: 'Desfazer' });
       if (!r.ok) return;
+    }
+    // Ao marcar como entregue: abre o WhatsApp do cliente com o pedido de feedback pronto
+    // (abre aqui, no clique, para o navegador não bloquear a janela)
+    if (!delivered) {
+      const link = feedbackLink(order.customer_name, order.phone);
+      if (link) window.open(link, '_blank', 'noopener');
     }
     setBusy(true);
     try {

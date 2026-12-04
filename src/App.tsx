@@ -24,6 +24,8 @@ import Recipes from './pages/Recipes';
 import ScanReceipt from './pages/ScanReceipt';
 import ShoppingList from './pages/ShoppingList';
 import Stock from './pages/Stock';
+import Goals from './pages/Goals';
+import Studies from './pages/Studies';
 import PublicOrder from './pages/PublicOrder';
 
 export default function App() {
@@ -91,6 +93,8 @@ function Gate() {
               <Route path="receitas" element={<Recipes />} />
               <Route path="despesas" element={<Expenses />} />
               <Route path="rentabilidade" element={<Profitability />} />
+              <Route path="metas" element={<Goals />} />
+              <Route path="estudos" element={<Studies />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>

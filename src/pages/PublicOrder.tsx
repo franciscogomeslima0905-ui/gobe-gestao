@@ -1,4 +1,4 @@
-import { Bike, CheckCircle2, Copy, Loader2, MessageCircle, Minus, Plus, ShoppingBag } from 'lucide-react';
+import { Bike, CheckCircle2, Copy, Loader2, MessageCircle, Minus, Plus, ShoppingBag, Users } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useEffect, useMemo, useState, type InputHTMLAttributes, type ReactNode } from 'react';
 import Logo from '../components/Logo';
@@ -9,6 +9,7 @@ import { pixPayload } from '../lib/pix';
 import { supabase } from '../lib/supabase';
 import type { AppSettings, DeliveryZone } from '../lib/types';
 import { checkPhone } from '../lib/phone';
+import { WHATSAPP_GROUP } from '../lib/messages';
 import { quoteDelivery, type DeliveryQuote } from '../lib/deliveryQuote';
 
 /** WhatsApp da GOBÊ (só números, com 55 + DDD) */
@@ -278,6 +279,9 @@ export default function PublicOrder() {
           >
             <MessageCircle className="h-5 w-5" /> {payWhen === 'agora' ? 'Enviar comprovante no WhatsApp' : 'Enviar resumo no WhatsApp'}
           </a>
+          <div className="mt-3">
+            <GroupInvite />
+          </div>
           <button
             onClick={() => {
               setDone(null);
@@ -577,6 +581,8 @@ export default function PublicOrder() {
             </div>
           </Block>
 
+          <GroupInvite />
+
           {error && <p className="rounded-2xl bg-red-50 p-3 text-center text-sm font-semibold text-red-700 ring-1 ring-red-100">{error}</p>}
         </div>
       )}
@@ -695,4 +701,25 @@ function newCartCombo(c: { id: string; trad: number; rech: number }, opts: { tra
     trad: Array.from({ length: c.trad }, () => opts.trad[0]?.id ?? ''),
     rech: Array.from({ length: c.rech }, () => opts.rech[0]?.id ?? ''),
   };
+}
+
+/** Convite para o grupo de clientes no WhatsApp */
+function GroupInvite() {
+  return (
+    <a
+      href={WHATSAPP_GROUP}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="flex items-center gap-3 rounded-2xl bg-white p-3 text-left ring-1 ring-emerald-200 transition active:scale-[.98]"
+    >
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-emerald-500 text-white">
+        <Users className="h-5 w-5" />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-sm font-bold text-bordo">Entre no grupo da GOBÊ</span>
+        <span className="block text-xs text-bordo/55">Novidades, combos e promoções em primeira mão 🍫</span>
+      </span>
+      <span className="shrink-0 rounded-full bg-emerald-500 px-3 py-1.5 text-xs font-bold text-white">Entrar</span>
+    </a>
+  );
 }

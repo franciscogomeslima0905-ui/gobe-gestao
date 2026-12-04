@@ -1,4 +1,4 @@
-import { BellRing, CheckCircle2, ChevronRight, Copy, Image as ImageIcon, PackageCheck, QrCode, Truck, Wallet } from 'lucide-react';
+import { BellRing, CheckCircle2, ChevronRight, Copy, Image as ImageIcon, PackageCheck, QrCode, Truck, Wallet, Users } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -65,6 +65,7 @@ export default function ShareModal({ orderId, onClose }: { orderId: string; onCl
     { kind: 'pronto', label: order.fulfillment === 'retirada' ? 'Pronto para retirar' : 'Pedido pronto', icon: PackageCheck, show: true },
     { kind: 'saiu', label: 'Saiu para entrega', icon: Truck, show: order.fulfillment !== 'retirada' },
     { kind: 'pagamento', label: `Cobrar ${brl(order.balance)}`, icon: BellRing, show: !order.cancelled && order.balance > 0.004 },
+    { kind: 'grupo', label: 'Convidar para o grupo', icon: Users, show: true },
   ];
 
   return (

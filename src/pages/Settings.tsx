@@ -1,4 +1,4 @@
-import { Bike, CakeSlice, Database, DownloadCloud, FileSpreadsheet, Info, Palette, Pencil, Plus, QrCode, ShieldCheck, Trash2, UploadCloud } from 'lucide-react';
+import { Bike, CakeSlice, Database, DownloadCloud, FileSpreadsheet, Info, Megaphone, Palette, Pencil, Plus, QrCode, ShieldCheck, Trash2, UploadCloud } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useSettings } from '../context/SettingsContext';
 import { Button, Card, Checkbox, Field, Input, Modal, MoneyInput, PageHeader, SectionTitle, Select, StatusBadge, cx } from '../components/ui';
@@ -12,6 +12,7 @@ import { exportExcel, exportJSON } from '../lib/export';
 import { brl, fmtDate, fmtDateTime, fmtPhone, todayISO } from '../lib/format';
 import type { Combo, DeliveryZone, DisplayStatus, PixKeyType, Product } from '../lib/types';
 import { comboDescription, comboNormal, slugify } from '../lib/combos';
+import { novidadeLink } from '../lib/messages';
 
 export default function SettingsPage() {
   const { products, orders, payments, setProductActive, exportBackup, restoreBackup, getOrder } = useData();
@@ -170,9 +171,18 @@ export default function SettingsPage() {
                     <Checkbox checked={p.active} onChange={() => toggle(p)} label={<span className="text-xs">{p.active ? 'Ativo' : 'Inativo'}</span>} />
                   </td>
                   <td className="py-3 text-right">
-                    <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditing(p)}>
-                      Editar
-                    </Button>
+                    <div className="flex justify-end gap-1">
+                      {p.active && (
+                        <a href={novidadeLink(p)} target="_blank" rel="noopener noreferrer" title="Avisar o grupo do WhatsApp sobre este produto">
+                          <Button size="sm" variant="ghost" icon={Megaphone}>
+                            Avisar grupo
+                          </Button>
+                        </a>
+                      )}
+                      <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditing(p)}>
+                        Editar
+                      </Button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -246,6 +256,7 @@ function ProductModal({ product, onClose }: { product: Product | null; onClose: 
   const [price, setPrice] = useState(product?.price ?? 0);
   const [activeP, setActiveP] = useState(product?.active ?? true);
   const [saving, setSaving] = useState(false);
+  const [created, setCreated] = useState<{ name: string; flavor: string | null; price: number } | null>(null);
   const names = Array.from(new Set(products.map((p) => p.name)));
 
   const save = async () => {
@@ -259,7 +270,9 @@ function ProductModal({ product, onClose }: { product: Product | null; onClose: 
     try {
       await saveProduct({ name, flavor: flavor || null, price, active: activeP }, product?.id);
       toast(product ? 'Produto atualizado!' : 'Produto cadastrado!');
-      onClose();
+      // produto novo e disponível: oferece avisar o grupo do WhatsApp
+      if (!product && activeP) setCreated({ name: name.trim(), flavor: flavor.trim() || null, price });
+      else onClose();
     } catch (e) {
       toast(errorMessage(e), 'error');
     } finally {
@@ -272,18 +285,38 @@ function ProductModal({ product, onClose }: { product: Product | null; onClose: 
       open
       onClose={onClose}
       size="sm"
-      title={product ? 'Editar produto' : 'Novo produto ou sabor'}
+      title={created ? 'Produto cadastrado! 🎉' : product ? 'Editar produto' : 'Novo produto ou sabor'}
       footer={
-        <>
+        created ? (
           <Button variant="secondary" onClick={onClose}>
-            Cancelar
+            Agora não
           </Button>
-          <Button onClick={save} loading={saving}>
-            Salvar
-          </Button>
-        </>
+        ) : (
+          <>
+            <Button variant="secondary" onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button onClick={save} loading={saving}>
+              Salvar
+            </Button>
+          </>
+        )
       }
     >
+      {created ? (
+        <div className="space-y-3 text-center">
+          <Megaphone className="mx-auto h-10 w-10 text-cereja" />
+          <p className="text-sm text-bordo/70">
+            Quer avisar o grupo de clientes no WhatsApp que chegou <b>{created.flavor ? `${created.name} ${created.flavor}` : created.name}</b>?
+          </p>
+          <a href={novidadeLink(created)} target="_blank" rel="noopener noreferrer" onClick={() => setTimeout(onClose, 300)}>
+            <Button icon={Megaphone} className="w-full">
+              Avisar o grupo do WhatsApp
+            </Button>
+          </a>
+          <p className="text-xs text-bordo/45">O WhatsApp abre com a mensagem pronta: é só escolher o grupo da GOBÊ e enviar.</p>
+        </div>
+      ) : (
       <div className="space-y-4">
         <Field label="Produto" required hint="Para um novo sabor de um produto existente, escolha o mesmo nome (ex.: Recheadíssimo).">
           <Input list="gobe-produtos" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Recheadíssimo" autoFocus />
@@ -306,6 +339,7 @@ function ProductModal({ product, onClose }: { product: Product | null; onClose: 
           </p>
         )}
       </div>
+      )}
     </Modal>
   );
 }
@@ -499,6 +533,16 @@ function CombosCard() {
                     </>
                   )}
                 </span>
+                {c.active && c.id && c.price > 0 && (
+                  <a
+                    href={novidadeLink({ name: c.name, price: c.price, detail: comboDescription(c), combo: c.id })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1 font-semibold text-cereja hover:underline"
+                  >
+                    <Megaphone className="h-3.5 w-3.5" /> Avisar grupo
+                  </a>
+                )}
                 <label className="flex cursor-pointer items-center gap-1.5 font-semibold">
                   <input type="checkbox" checked={c.active} onChange={(e) => edit(i, { active: e.target.checked })} className="h-4 w-4 accent-cereja" />
                   Ativo

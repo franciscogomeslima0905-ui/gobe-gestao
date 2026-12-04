@@ -21,6 +21,8 @@ import {
   Wallet,
   X,
   type LucideIcon,
+  GraduationCap,
+  Trophy,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -31,6 +33,7 @@ import { useUI } from '../context/UIContext';
 import { buildAlerts } from '../lib/alerts';
 import { customerKey } from '../lib/calc';
 import { DELIVERY_DAYS, NO_DELIVERY_WEEKDAYS, SLUG_BY_WEEKDAY } from '../lib/constants';
+import GoalCelebration from './GoalCelebration';
 import { brl, fmtDate, fmtPhone, normalize, toISODate } from '../lib/format';
 import Logo from './Logo';
 import { cx } from './ui';
@@ -73,6 +76,13 @@ const NAV: { group?: string; items: NavItem[] }[] = [
       { to: '/producao', label: 'Controle de produção', icon: ChefHat },
       { to: '/financeiro', label: 'Controle financeiro', icon: Wallet },
       { to: '/historico', label: 'Histórico de pedidos', icon: History },
+    ],
+  },
+  {
+    group: 'Crescer',
+    items: [
+      { to: '/metas', label: 'Metas', icon: Trophy },
+      { to: '/estudos', label: 'Estudos', icon: GraduationCap },
     ],
   },
   {
@@ -121,6 +131,7 @@ export default function Layout() {
         <StockSetupBanner />
         <main className="mx-auto max-w-[1400px] px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-10 print:p-0">
           <Outlet />
+          <GoalCelebration />
         </main>
       </div>
 

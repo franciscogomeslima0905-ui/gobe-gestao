@@ -37,6 +37,22 @@ Regras:
 - Para pedidos grandes, pode sugerir desconto progressivo (ex.: a partir de 10 unidades) ou brinde em vez de desconto em dinheiro.
 - Seja direto: comece pela resposta (ex.: "Dá para dar até 15%"), depois a conta em poucas linhas. Sem tabelas grandes, sem markdown pesado.`;
 
+const SYSTEM_ESTUDOS = `Você é o mentor de estudos da GB GOBÊ, uma confeitaria artesanal pequena de Tramandaí (RS), tocada por um casal jovem.
+Responda em português do Brasil, de forma didática, simples e animadora, como um bom professor explicando para quem está começando.
+Assuntos: educação financeira, empreendedorismo, marketing, atendimento, psicologia, produtividade, tecnologia e programação.
+Regras:
+- Respostas curtas e práticas (até uns 12 parágrafos curtos ou uma lista), com exemplos do dia a dia de uma confeitaria quando fizer sentido.
+- Sobre investimentos: explique como funcionam as opções (Tesouro Selic, CDB, poupança, fundos etc.), riscos e liquidez, mas deixe claro que não é recomendação personalizada. Não invente taxas ou números atuais: diga para conferir no site do Tesouro Direto ou do Banco Central.
+- Sobre notícias e inflação: você não tem notícias em tempo real; explique os conceitos e indique onde conferir (IBGE para o IPCA, Banco Central para a Selic).
+- Se recomendar livros, prefira os gratuitos ou de domínio público.
+- Sem markdown pesado.`;
+
+const SYSTEM_DICAS = `Você é um consultor de negócios da GB GOBÊ, confeitaria artesanal pequena de Tramandaí (RS) que vende brownies por encomenda, com site, WhatsApp e entregas.
+Recebe os números do negócio em "DADOS". Responda em português do Brasil.
+Dê de 4 a 6 dicas práticas e específicas para melhorar vendas, lucro ou organização, baseadas nesses números.
+Cada dica: um título curto em uma linha e 1 ou 2 frases explicando o que fazer, citando os números quando ajudar.
+Comece pelo que traz mais resultado rápido. Seja gentil e animador, sem enrolação, sem markdown pesado (pode usar emoji no título).`;
+
 interface ProductCtx {
   name: string;
   price: number;
@@ -64,13 +80,14 @@ export default async (req: Request) => {
   const staff = staffRes.ok ? ((await staffRes.json()) as unknown[]) : [];
   if (!Array.isArray(staff) || staff.length === 0) return json({ error: 'Usuário sem permissão.' }, 403);
 
-  let body: { question?: string; products?: ProductCtx[]; history?: { role: 'user' | 'ai'; text: string }[] };
+  let body: { mode?: string; question?: string; summary?: unknown; products?: ProductCtx[]; history?: { role: 'user' | 'ai'; text: string }[] };
   try {
     body = await req.json();
   } catch {
     return json({ error: 'Envio inválido.' }, 400);
   }
-  const question = String(body.question ?? '').trim().slice(0, 600);
+  const mode = body.mode === 'estudos' || body.mode === 'dicas' ? body.mode : 'desconto';
+  const question = (mode === 'dicas' ? String(body.question || 'Quais as melhores dicas para a GOBÊ agora?') : String(body.question ?? '')).trim().slice(0, 1200);
   if (question.length < 3) return json({ error: 'Escreva a sua pergunta.' }, 400);
   const products = (Array.isArray(body.products) ? body.products : []).slice(0, 60).map((p) => ({
     produto: String(p.name).slice(0, 80),
@@ -83,7 +100,14 @@ export default async (req: Request) => {
     text: String(h.text ?? '').slice(0, 1500),
   }));
 
-  const dados = `DADOS (valores em R$, por unidade):\n${JSON.stringify(products)}`;
+  const dados =
+    mode === 'estudos'
+      ? 'DADOS: (nenhum, é uma pergunta de estudo)'
+      : mode === 'dicas'
+        ? `DADOS do negócio (valores em R$):\n${JSON.stringify(body.summary ?? {}).slice(0, 6000)}`
+        : `DADOS (valores em R$, por unidade):\n${JSON.stringify(products)}`;
+  const system = mode === 'estudos' ? SYSTEM_ESTUDOS : mode === 'dicas' ? SYSTEM_DICAS : SYSTEM;
+  const maxTokens = mode === 'desconto' ? 900 : 1400;
   let answer = '';
 
   if (geminiKey) {
@@ -98,11 +122,11 @@ export default async (req: Request) => {
       method: 'POST',
       headers: { 'x-goog-api-key': geminiKey, 'content-type': 'application/json' },
       body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM }] },
+        systemInstruction: { parts: [{ text: system }] },
         contents,
         generationConfig: {
           temperature: 0.3,
-          maxOutputTokens: 900,
+          maxOutputTokens: maxTokens,
           ...(/2\.5-flash/.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
         },
       }),
@@ -120,9 +144,9 @@ export default async (req: Request) => {
       headers: { 'x-api-key': anthropicKey, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
       body: JSON.stringify({
         model: process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5',
-        max_tokens: 900,
+        max_tokens: maxTokens,
         temperature: 0.3,
-        system: `${SYSTEM}\n\n${dados}`,
+        system: `${system}\n\n${dados}`,
         messages: [
           ...history.map((h) => ({ role: h.role === 'ai' ? 'assistant' : 'user', content: h.text })),
           { role: 'user', content: question },

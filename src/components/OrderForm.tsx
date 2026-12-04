@@ -157,6 +157,10 @@ export default function OrderForm({ orderId, initial, onDone, onCancel, inPage }
   const validate = () => {
     const e: Record<string, string> = {};
     if (!draft.customer_name.trim()) e.customer_name = 'Informe o nome do cliente';
+    {
+      const ph = checkPhone(draft.phone);
+      if (!ph.ok) e.phone = draft.phone.trim() ? ph.error || 'Confira o WhatsApp do cliente' : 'Informe o WhatsApp do cliente (obrigatório)';
+    }
     if (!draft.delivery_date) e.delivery_date = 'Informe a data de entrega';
     else if (isNoDeliveryDay(draft.delivery_date)) e.delivery_date = 'Não fazemos entregas nesse dia da semana';
     if (!draft.order_date) e.order_date = 'Informe a data do pedido';
@@ -249,7 +253,7 @@ export default function OrderForm({ orderId, initial, onDone, onCancel, inPage }
               ))}
             </datalist>
           </Field>
-          <Field label="Telefone / WhatsApp" hint="Opcional">
+          <Field label="WhatsApp do cliente *" error={errors.phone}>
             <Input
               inputMode="tel"
               value={draft.phone}
