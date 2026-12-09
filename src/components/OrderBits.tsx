@@ -1,4 +1,5 @@
 import { MapPin, MessageCircle, PackageCheck, Truck } from 'lucide-react';
+import { mapsLink, wazeLink } from '../lib/maps';
 import { useState } from 'react';
 import { useData } from '../context/DataContext';
 import { errorMessage, useUI } from '../context/UIContext';
@@ -120,7 +121,6 @@ export function DeliveryButton({ order }: { order: OrderFull }) {
 
 export function CustomerCell({ order }: { order: OrderFull }) {
   const { openShare } = useUI();
-  const mapsUrl = order.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.address)}` : null;
   return (
     <div className="flex min-w-0 items-start gap-2">
       <button
@@ -145,11 +145,35 @@ export function CustomerCell({ order }: { order: OrderFull }) {
           {order.delivery_time && <span>🕒 {order.delivery_time.slice(0, 5)}</span>}
           {order.fulfillment === 'retirada' ? (
             <span className="font-semibold text-sky-700">Retirada</span>
-          ) : mapsUrl ? (
-            <a href={mapsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-bordo/70 underline-offset-2 hover:underline">
-              <MapPin className="h-3 w-3" />
-              {order.address}
-            </a>
+          ) : order.address ? (
+            <span className="inline-flex flex-wrap items-center gap-1.5">
+              <a
+                href={wazeLink(order.address)}
+                target="_blank"
+                rel="noreferrer"
+                title="Abrir rota no Waze"
+                className="inline-flex items-center gap-1 text-bordo/70 underline-offset-2 hover:underline"
+              >
+                <MapPin className="h-3 w-3" />
+                {order.address}
+              </a>
+              <a
+                href={wazeLink(order.address)}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-full bg-sky-500 px-2 py-0.5 text-[10px] font-bold text-white hover:bg-sky-600 print:hidden"
+              >
+                Waze
+              </a>
+              <a
+                href={mapsLink(order.address)}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-bordo/70 ring-1 ring-bordo/15 hover:bg-creme-50 print:hidden"
+              >
+                Maps
+              </a>
+            </span>
           ) : null}
           {order.phone && <span>{fmtPhone(order.phone)}</span>}
         </div>

@@ -1,10 +1,11 @@
-import { BookOpen, ExternalLink, Lightbulb, Loader2, MessageCircleQuestion, Send, Sparkles } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { BookOpen, ChevronDown, ExternalLink, Library as LibraryIcon, Lightbulb, Loader2, MessageCircleQuestion, Send, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button, Card, PageHeader, Segmented, cx } from '../components/ui';
 import { useData } from '../context/DataContext';
 import { useStock } from '../context/StockContext';
 import { brl } from '../lib/format';
 import { LIBRARY } from '../lib/library';
+import { FAMOUS_BOOKS, buyLink, type FamousBook } from '../lib/famousBooks';
 import { customerStats, productStats, summarize } from '../lib/stats';
 import { supabase } from '../lib/supabase';
 import type { OrderFull } from '../lib/types';
@@ -41,6 +42,12 @@ const SUGESTOES = [
 /** Aba Estudos: perguntar à IA, biblioteca gratuita e dicas para a GOBÊ */
 export default function Studies() {
   const [tab, setTab] = useState<Tab>('perguntar');
+  const [askQ, setAskQ] = useState<{ q: string; n: number } | null>(null);
+  const askAbout = (q: string) => {
+    setAskQ((prev) => ({ q, n: (prev?.n ?? 0) + 1 }));
+    setTab('perguntar');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
   return (
     <div className="space-y-5">
       <PageHeader title="Estudos" subtitle="Aprender um pouco todo dia faz a GOBÊ crescer junto." />
@@ -55,19 +62,20 @@ export default function Studies() {
           ]}
         />
       </div>
-      {tab === 'perguntar' && <Ask />}
-      {tab === 'biblioteca' && <Library />}
+      {tab === 'perguntar' && <Ask key={askQ?.n ?? 0} initial={askQ?.q} />}
+      {tab === 'biblioteca' && <Library onAsk={askAbout} />}
       {tab === 'dicas' && <Tips />}
     </div>
   );
 }
 
 /* ------------------------------ Perguntar ------------------------------ */
-function Ask() {
+function Ask({ initial }: { initial?: string }) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const sentInitial = useRef(false);
 
   const send = async (q: string) => {
     const question = q.trim();
@@ -81,6 +89,14 @@ function Ask() {
     setBusy(false);
     setTimeout(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), 50);
   };
+
+  useEffect(() => {
+    if (initial && !sentInitial.current) {
+      sentInitial.current = true;
+      send(initial);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initial]);
 
   return (
     <Card>
@@ -155,12 +171,32 @@ function Ask() {
 }
 
 /* ------------------------------ Biblioteca ------------------------------ */
-function Library() {
-  const [open, setOpen] = useState(LIBRARY[0].id);
+function Library({ onAsk }: { onAsk: (q: string) => void }) {
+  const [open, setOpen] = useState('famosos');
   return (
     <div className="space-y-3">
-      <p className="text-center text-xs text-bordo/50">
-        Livros de domínio público e materiais gratuitos. <b>EN</b> = em inglês (dá para pedir um resumo na aba Perguntar).
+      <Card className="p-0">
+        <button type="button" onClick={() => setOpen(open === 'famosos' ? '' : 'famosos')} className="flex w-full items-center gap-3 px-4 py-3.5 text-left">
+          <span className="text-2xl">⭐</span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-semibold text-bordo">Livros famosos</span>
+            <span className="block text-xs text-bordo/50">Resumo, lições e como usar na GOBÊ</span>
+          </span>
+          <span className="text-xs text-bordo/45">{FAMOUS_BOOKS.length} livros</span>
+        </button>
+        {open === 'famosos' && (
+          <div className="space-y-2 border-t border-bordo/5 p-3">
+            {FAMOUS_BOOKS.map((b) => (
+              <FamousBookCard key={b.id} book={b} onAsk={onAsk} />
+            ))}
+            <p className="px-1 pt-1 text-[11px] leading-relaxed text-bordo/45">
+              Esses livros têm direitos autorais, por isso aqui ficam só resumos com nossas palavras. Para ler o livro completo, use o link de compra, um audiobook ou a biblioteca da cidade.
+            </p>
+          </div>
+        )}
+      </Card>
+      <p className="pt-2 text-center text-xs text-bordo/50">
+        Abaixo: livros de domínio público e materiais gratuitos. <b>EN</b> = em inglês (dá para pedir um resumo na aba Perguntar).
       </p>
       {LIBRARY.map((sec) => (
         <Card key={sec.id} className="p-0">
@@ -193,6 +229,60 @@ function Library() {
           )}
         </Card>
       ))}
+    </div>
+  );
+}
+
+function FamousBookCard({ book, onAsk }: { book: FamousBook; onAsk: (q: string) => void }) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="rounded-2xl bg-creme-50 ring-1 ring-bordo/10">
+      <button type="button" onClick={() => setShow(!show)} className="flex w-full items-center gap-3 px-3 py-3 text-left" aria-expanded={show}>
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-xl ring-1 ring-bordo/10">{book.emoji}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold text-bordo">{book.title}</span>
+          <span className="block text-xs text-bordo/55">
+            {book.author} · {book.tema}
+          </span>
+        </span>
+        <ChevronDown className={cx('h-4 w-4 shrink-0 text-bordo/40 transition-transform', show && 'rotate-180')} />
+      </button>
+      {show && (
+        <div className="space-y-3 border-t border-bordo/5 px-3 pb-3 pt-3 text-sm text-bordo">
+          <p className="leading-relaxed text-bordo/80">{book.resumo}</p>
+          <div>
+            <p className="mb-1 text-xs font-bold uppercase tracking-wide text-cereja">5 lições principais</p>
+            <ol className="list-decimal space-y-1 pl-5 text-bordo/80">
+              {book.licoes.map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ol>
+          </div>
+          <div className="rounded-xl bg-rosa-50 p-3 ring-1 ring-rosa/40">
+            <p className="mb-1 text-xs font-bold uppercase tracking-wide text-cereja">🍫 Na GOBÊ</p>
+            <p className="leading-relaxed text-bordo/85">{book.gobe}</p>
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button
+              type="button"
+              className="flex-1"
+              onClick={() =>
+                onAsk(`Me explique de forma simples as principais ideias do livro "${book.title}", de ${book.author}, e como aplicar na nossa confeitaria GOBÊ.`)
+              }
+            >
+              <Sparkles className="h-4 w-4" /> Perguntar à IA sobre este livro
+            </Button>
+            <a
+              href={buyLink(book)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex flex-1 items-center justify-center gap-2 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-bordo ring-1 ring-bordo/15 hover:bg-creme-50"
+            >
+              <LibraryIcon className="h-4 w-4" /> Onde comprar / ler
+            </a>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
