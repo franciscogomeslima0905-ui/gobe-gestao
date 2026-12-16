@@ -3,6 +3,7 @@
  * Usa GEMINI_API_KEY (grátis em aistudio.google.com) ou ANTHROPIC_API_KEY.
  * A chave fica só no servidor. Só atende usuários da equipe (tabela staff).
  */
+import { callGemini } from '../lib/gemini';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -56,15 +57,6 @@ ${text.slice(0, 4000)}
 const cleanKey = (k?: string) => (k ?? '').trim().replace(/^GEMINI_API_KEY\s*=\s*/i, '').replace(/^["']|["']$/g, '').trim();
 
 /** Explica o erro do Gemini em português simples */
-function geminiError(status: number, detail: string, model: string, key: string) {
-  if (!key.startsWith('AIza')) return 'A chave GEMINI_API_KEY colada na Netlify não é do Gemini (ela começa com "AIza"). Gere uma em aistudio.google.com/apikey.';
-  if (/API_KEY_INVALID|API key not valid|API key expired/i.test(detail)) return 'Chave do Gemini inválida ou apagada. Gere uma nova em aistudio.google.com/apikey e troque na Netlify.';
-  if (status === 403) return 'A chave do Gemini não tem permissão (projeto bloqueado ou com restrição). Gere uma nova em aistudio.google.com/apikey.';
-  if (status === 404) return `Modelo "${model}" não encontrado. Apague a variável GEMINI_MODEL na Netlify.`;
-  if (status === 429) return 'Limite gratuito atingido por agora. Aguarde alguns minutos e tente de novo.';
-  if (/location is not supported|FAILED_PRECONDITION/i.test(detail)) return 'O plano gratuito do Gemini não está disponível para esta conta/região.';
-  return '';
-}
 
 export default async (req: Request) => {
   if (req.method !== 'POST') return json({ error: 'Método não permitido.' }, 405);
@@ -100,22 +92,12 @@ export default async (req: Request) => {
   const prompt = buildPrompt(text, products, today);
   let out = '';
   if (geminiKey) {
-    const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'x-goog-api-key': geminiKey, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 2048 },
-      }),
-    });
-    if (!r.ok) {
-      const detail = await r.text();
-      console.error('Gemini error', r.status, detail);
-      return json({ error: geminiError(r.status, detail, model, geminiKey) || 'Não foi possível ler a mensagem agora.' }, 502);
-    }
-    const d = (await r.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-    out = (d.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
+    const g = await callGemini(geminiKey, () => ({
+      contents: [{ role: 'user', parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 2048 },
+    }));
+    if (!g.ok) return json({ error: g.error || 'Não foi possível ler a mensagem agora.' }, 502);
+    out = g.text;
   } else {
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',

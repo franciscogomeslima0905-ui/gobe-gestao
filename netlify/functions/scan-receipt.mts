@@ -15,6 +15,7 @@
  *   VITE_SUPABASE_URL      já usada pelo site
  *   VITE_SUPABASE_ANON_KEY já usada pelo site
  */
+import { callGemini } from '../lib/gemini';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -74,15 +75,6 @@ const num = (v: unknown): number | null => {
 const cleanKey = (k?: string) => (k ?? '').trim().replace(/^GEMINI_API_KEY\s*=\s*/i, '').replace(/^["']|["']$/g, '').trim();
 
 /** Explica o erro do Gemini em português simples */
-function geminiError(status: number, detail: string, model: string, key: string) {
-  if (!key.startsWith('AIza')) return 'A chave GEMINI_API_KEY colada na Netlify não é do Gemini (ela começa com "AIza"). Gere uma em aistudio.google.com/apikey.';
-  if (/API_KEY_INVALID|API key not valid|API key expired/i.test(detail)) return 'Chave do Gemini inválida ou apagada. Gere uma nova em aistudio.google.com/apikey e troque na Netlify.';
-  if (status === 403) return 'A chave do Gemini não tem permissão (projeto bloqueado ou com restrição). Gere uma nova em aistudio.google.com/apikey.';
-  if (status === 404) return `Modelo "${model}" não encontrado. Apague a variável GEMINI_MODEL na Netlify.`;
-  if (status === 429) return 'Limite gratuito atingido por agora. Aguarde alguns minutos e tente de novo.';
-  if (/location is not supported|FAILED_PRECONDITION/i.test(detail)) return 'O plano gratuito do Gemini não está disponível para esta conta/região.';
-  return '';
-}
 
 export default async (req: Request) => {
   if (req.method !== 'POST') return json({ error: 'Método não permitido.' }, 405);
@@ -121,24 +113,13 @@ export default async (req: Request) => {
   /* 3. Envia para a IA */
   let text = '';
   if (geminiKey) {
-    const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-    const aiRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'x-goog-api-key': geminiKey, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM }] },
-        contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mediaType, data } }, { text: buildPrompt(ingredients) }] }],
-        generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 8192 },
-      }),
-    });
-    if (!aiRes.ok) {
-      const detail = await aiRes.text();
-      console.error('Gemini error', aiRes.status, detail);
-      const msg = geminiError(aiRes.status, detail, model, geminiKey) || 'Não foi possível ler a nota agora.';
-      return json({ error: msg }, 502);
-    }
-    const out = (await aiRes.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-    text = (out.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('');
+    const g = await callGemini(geminiKey, () => ({
+      systemInstruction: { parts: [{ text: SYSTEM }] },
+      contents: [{ role: 'user', parts: [{ inline_data: { mime_type: mediaType, data } }, { text: buildPrompt(ingredients) }] }],
+      generationConfig: { temperature: 0, responseMimeType: 'application/json', maxOutputTokens: 8192 },
+    }));
+    if (!g.ok) return json({ error: g.error || 'Não foi possível ler a nota agora.' }, 502);
+    text = g.text;
   } else {
     const block =
       mediaType === 'application/pdf'

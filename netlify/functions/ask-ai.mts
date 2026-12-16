@@ -8,6 +8,7 @@
  *   GEMINI_API_KEY   (grátis em aistudio.google.com/apikey)  ou  ANTHROPIC_API_KEY
  * Só aceita usuários logados e liberados na tabela `staff`.
  */
+import { callGemini } from '../lib/gemini';
 
 declare const process: { env: Record<string, string | undefined> };
 
@@ -16,14 +17,6 @@ const json = (body: unknown, status = 200) =>
 
 const cleanKey = (k?: string) => (k ?? '').trim().replace(/^GEMINI_API_KEY\s*=\s*/i, '').replace(/^["']|["']$/g, '').trim();
 
-function geminiError(status: number, detail: string, model: string, key: string) {
-  if (!key.startsWith('AIza')) return 'A chave GEMINI_API_KEY colada na Netlify não é do Gemini (ela começa com "AIza"). Gere uma em aistudio.google.com/apikey.';
-  if (/API_KEY_INVALID|API key not valid|API key expired/i.test(detail)) return 'Chave do Gemini inválida ou apagada. Gere uma nova em aistudio.google.com/apikey e troque na Netlify.';
-  if (status === 403) return 'A chave do Gemini não tem permissão. Gere uma nova em aistudio.google.com/apikey.';
-  if (status === 404) return `Modelo "${model}" não encontrado. Apague a variável GEMINI_MODEL na Netlify.`;
-  if (status === 429) return 'Limite gratuito atingido por agora. Aguarde alguns minutos e tente de novo.';
-  return '';
-}
 
 const SYSTEM = `Você é o consultor financeiro da GB GOBÊ, uma confeitaria artesanal pequena de Tramandaí (RS) que vende brownies.
 Quem pergunta são os donos (Francisco e Lívia). Responda em português do Brasil, de forma curta, simples e prática, como numa conversa de WhatsApp.
@@ -111,33 +104,23 @@ export default async (req: Request) => {
   let answer = '';
 
   if (geminiKey) {
-    const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
     const contents = [
       { role: 'user', parts: [{ text: dados }] },
       { role: 'model', parts: [{ text: 'Entendi os números. Pode perguntar.' }] },
       ...history.map((h) => ({ role: h.role === 'ai' ? 'model' : 'user', parts: [{ text: h.text }] })),
       { role: 'user', parts: [{ text: question }] },
     ];
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'x-goog-api-key': geminiKey, 'content-type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: system }] },
-        contents,
-        generationConfig: {
-          temperature: 0.3,
-          maxOutputTokens: maxTokens,
-          ...(/2\.5-flash/.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
-        },
-      }),
-    });
-    if (!r.ok) {
-      const detail = await r.text();
-      console.error('Gemini error', r.status, detail);
-      return json({ error: geminiError(r.status, detail, model, geminiKey) || 'A IA não respondeu agora. Tente de novo.' }, 502);
-    }
-    const d = (await r.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-    answer = (d.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('').trim();
+    const g = await callGemini(geminiKey, (model) => ({
+      systemInstruction: { parts: [{ text: system }] },
+      contents,
+      generationConfig: {
+        temperature: 0.3,
+        maxOutputTokens: maxTokens,
+        ...(/2\.5-flash/.test(model) ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+      },
+    }));
+    if (!g.ok) return json({ error: g.error || 'A IA não respondeu agora. Tente de novo.' }, 502);
+    answer = g.text.trim();
   } else {
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
