@@ -22,8 +22,10 @@ export async function callGemini(key: string, makeBody: (model: string) => Body)
     const detail = await r.text();
     console.error('Gemini error', model, r.status, detail);
     last = { status: r.status, detail, model };
-    // modelo inexistente ou não liberado para esta chave: tenta o próximo
-    if (r.status !== 404 && !(r.status === 400 && /model/i.test(detail) && !/API key/i.test(detail))) break;
+    // modelo inexistente, sobrecarregado (503/500) ou com limite (429): tenta o próximo
+    const tryNext =
+      [404, 429, 500, 503].includes(r.status) || (r.status === 400 && /model/i.test(detail) && !/API key/i.test(detail));
+    if (!tryNext) break;
   }
   return { ok: false as const, error: geminiError(last.status, last.detail, last.model) };
 }
@@ -41,5 +43,7 @@ export function geminiError(status: number, detail: string, model: string) {
   if (status === 403) return `O Google recusou a chave do Gemini (sem permissão). Detalhe: ${google}`;
   if (status === 404) return `Nenhum modelo do Gemini disponível (último testado: ${model}). Apague a variável GEMINI_MODEL na Netlify.`;
   if (status === 429) return 'Limite gratuito do Gemini atingido por agora. Aguarde alguns minutos e tente de novo.';
+  if (status === 503 || status === 500)
+    return 'O Gemini está muito ocupado agora (muita gente usando ao mesmo tempo). Espere 1 ou 2 minutos e tente de novo.';
   return google ? `O Gemini respondeu com erro (${status}): ${google}` : '';
 }
