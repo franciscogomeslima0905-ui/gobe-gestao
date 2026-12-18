@@ -23,6 +23,7 @@ import {
   type LucideIcon,
   GraduationCap,
   Trophy,
+  HandCoins,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
@@ -37,6 +38,7 @@ import GoalCelebration from './GoalCelebration';
 import { brl, fmtDate, fmtPhone, normalize, toISODate } from '../lib/format';
 import Logo from './Logo';
 import { cx } from './ui';
+import { unpaidLink, unpaidOrders } from '../lib/unpaid';
 
 interface NavItem {
   to: string;
@@ -140,6 +142,23 @@ export default function Layout() {
   );
 }
 
+/** Abre o WhatsApp do Francisco com a lista de quem falta pagar */
+function FaltaPagarButton() {
+  const { orders } = useData();
+  const count = useMemo(() => unpaidOrders(orders).length, [orders]);
+  return (
+    <button
+      type="button"
+      onClick={() => window.open(unpaidLink(orders), '_blank', 'noopener')}
+      className="group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-creme/75 transition-all duration-200 hover:bg-white/[.07] hover:text-creme"
+    >
+      <HandCoins className="h-[18px] w-[18px] shrink-0 transition-transform group-hover:scale-110" />
+      <span className="flex-1 truncate">Falta pagar</span>
+      {count > 0 && <span className="rounded-full bg-rosa px-2 py-0.5 text-[11px] font-bold text-bordo">{count}</span>}
+    </button>
+  );
+}
+
 function Sidebar({ onClose }: { onClose?: () => void }) {
   const { signOut, session, staffName } = useAuth();
   const { confirm, setWeek } = useUI();
@@ -188,6 +207,7 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
                   <span className="truncate">{item.label}</span>
                 </NavLink>
               ))}
+              {section.group === 'Gestão' && <FaltaPagarButton />}
             </div>
           </div>
         ))}
